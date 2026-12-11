@@ -36,7 +36,8 @@
           "image": "./assets/images/splash-transparent.png",
           "imageWidth": 200
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

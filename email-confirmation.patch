@@ -1,0 +1,98 @@
+From 3f5e03b47e172ac0cba105ea8f7a83b6c5905192 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 15 Nov 2026 07:50:58 -0400
+Subject: [PATCH] Send email confirmation links back into the app
+
+The confirmation email fell back to the project Site URL (localhost:3000), so
+opening it on a phone showed "This site can't be reached". Sign-up now passes an
+emailRedirectTo deep link, the auth provider exchanges the code in it, and a
+small email-confirmed route keeps the router from showing an unmatched page.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SdUEQ1Zg3sHh1sFh37Vibw
+---
+ src/app/email-confirmed.tsx     | 10 ++++++++++
+ src/providers/auth-provider.tsx | 26 ++++++++++++++++++--------
+ 2 files changed, 28 insertions(+), 8 deletions(-)
+ create mode 100644 src/app/email-confirmed.tsx
+
+diff --git a/src/app/email-confirmed.tsx b/src/app/email-confirmed.tsx
+new file mode 100644
+index 0000000..8cff33e
+--- /dev/null
++++ b/src/app/email-confirmed.tsx
+@@ -0,0 +1,10 @@
++import { Redirect } from 'expo-router';
++
++/**
++ * The email confirmation link opens the app at this address. The code in the link is
++ * exchanged in the auth provider; this screen only keeps the router from showing an
++ * unmatched-route page and passes the person on to wherever their state belongs.
++ */
++export default function EmailConfirmedScreen() {
++  return <Redirect href="/" />;
++}
+diff --git a/src/providers/auth-provider.tsx b/src/providers/auth-provider.tsx
+index 28121e7..bf8ebf1 100644
+--- a/src/providers/auth-provider.tsx
++++ b/src/providers/auth-provider.tsx
+@@ -95,20 +95,27 @@ export default function AuthProvider({ children }: PropsWithChildren) {
+     };
+   }, [userId, accessToken]);
+ 
+-  // Password reset emails link back into the app. The link carries a one-time code
+-  // that is exchanged for a session; the auth client then reports a recovery event.
++  // Emails (password reset and email confirmation) link back into the app. The link
++  // carries a one-time code that is exchanged for a session. For a reset the auth
++  // client then reports a recovery event; for a confirmation the person is signed in.
+   useEffect(() => {
+     async function handleUrl(url: string | null) {
+       if (!url) return;
+       const parsed = Linking.parse(url);
+-      if (parsed.path !== 'reset-password') return;
++      const isReset = parsed.path === 'reset-password';
++      const isConfirmation = parsed.path === 'email-confirmed';
++      if (!isReset && !isConfirmation) return;
++
++      const failure = isReset
++        ? 'This reset link has expired or was already used. Please request a new one.'
++        : 'We could not finish signing you in from that link. If you already confirmed your email, just log in.';
+ 
+       const params = parsed.queryParams ?? {};
+       const code = typeof params.code === 'string' ? params.code : null;
+       if (!code) {
+         // The link itself reported a problem, usually that it has expired.
+         if (typeof params.error_description === 'string' || typeof params.error === 'string') {
+-          setLinkError('This reset link has expired or was already used. Please request a new one.');
++          setLinkError(failure);
+         }
+         return;
+       }
+@@ -116,9 +123,7 @@ export default function AuthProvider({ children }: PropsWithChildren) {
+       handledCode.current = code;
+ 
+       const { error } = await supabase.auth.exchangeCodeForSession(code);
+-      if (error) {
+-        setLinkError('This reset link has expired or was already used. Please request a new one.');
+-      }
++      if (error) setLinkError(failure);
+     }
+ 
+     void Linking.getInitialURL().then(handleUrl);
+@@ -135,7 +140,12 @@ export default function AuthProvider({ children }: PropsWithChildren) {
+     const { data, error } = await supabase.auth.signUp({
+       email,
+       password,
+-      options: fullName ? { data: { full_name: fullName } } : undefined,
++      options: {
++        ...(fullName ? { data: { full_name: fullName } } : {}),
++        // The confirmation link opens this app instead of the project's Site URL,
++        // which is http://localhost:3000 until it is changed in the dashboard.
++        emailRedirectTo: Linking.createURL('email-confirmed'),
++      },
+     });
+ 
+     if (error) return { error: friendlyAuthError(error), needsEmailConfirmation: false };
+-- 
+2.43.0
+

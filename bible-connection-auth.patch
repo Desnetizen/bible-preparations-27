@@ -1,0 +1,1396 @@
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..852f74f
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,5 @@
++# Copy this file to .env.local (git-ignored) and fill in your own values.
++# Find them in the Supabase dashboard: click "Connect", or open Project Settings > API Keys.
++# Use the publishable key (or the legacy anon key). Never put a secret or service_role key here.
++EXPO_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
++EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR-PUBLISHABLE-KEY
+diff --git a/README.md b/README.md
+index e14b70b0a80ac4c489354fbbc41094a909ecb889..66269506f0bb83af2c06e4644f85c5e1e6ac1504 100644
+GIT binary patch
+delta 672
+zcmYLHO>fgc5Uo_W_<+QP^E<XyVhOlMYC{hZ6-14y_7<=0aXfUhYxcuQ#36qPi8KFz
+zAH{4O!EJXm^X7fb@3(*6{rq%!T*Y2h$`d?q4A^AZDm`KkWg2L^ks4eyum=BnZ(`_h
+zMO(%C)YdESch)u6MV7rUFt_~yWkF^rXs@=trV_!PE85mdm$=$+nDXXmtfS`ogwnFs
+zY1_d@hu+z5R0ljh+>a|_rP+6?(u5Z}6u7m*K{-kjp`-ug8s)pnD%T*Ih8*&IZjBMF
+zJcmu+<r#WKAspFkJZ89AF7TNSKF<q$p+Uy_7@**(b`;WF>B$XT)7sgjM>vd|*+Ym^
+zk$oueKt3oJPJ9{~WZEUD9Shac^n1|0w-|e-(^``{x^g1co0?GGJuknmmyfsii}||5
+zpd2T){v^_oYM=tD$htw`tt|XlU|~d0N`p+`S_PJrW)Oh`i}WPyE`^lm6Esvy4ZDt{
+z+oe1leUC>L2ge|5Yg%^O6G(xlPDCMyAaN)~f?A2u(aDjBA8jkk+w>GQ2QSw#fuS9u
+sNcPx9FFiet$!In&=akr;msQkC@Ca`@@i8Hfm-cIR`Q!Dg>>|7P3!X{mfB*mh
+
+delta 17
+YcmX>jwpVb23-jj7tfj0hybN3n06BdG$N&HU
+
+diff --git a/package-lock.json b/package-lock.json
+index 7109a11..0729c3f 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,6 +9,9 @@
+       "version": "1.0.0",
+       "dependencies": {
+         "@expo/ui": "~58.0.27",
++        "@lottiefiles/dotlottie-react": "^0.13.5",
++        "@react-native-async-storage/async-storage": "2.2.0",
++        "@supabase/supabase-js": "^2.119.0",
+         "expo": "~58.0.23",
+         "expo-constants": "~58.0.15",
+         "expo-device": "~58.0.5",
+@@ -30,6 +33,7 @@
+         "react-native-reanimated": "4.7.1",
+         "react-native-safe-area-context": "~5.11.1",
+         "react-native-screens": "~4.30.1",
++        "react-native-url-polyfill": "^4.0.0",
+         "react-native-web": "~0.21.4",
+         "react-native-worklets": "0.13.0"
+       },
+@@ -1548,9 +1552,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1564,9 +1565,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1856,6 +1854,24 @@
+         "@jridgewell/sourcemap-codec": "^1.4.14"
+       }
+     },
++    "node_modules/@lottiefiles/dotlottie-react": {
++      "version": "0.13.5",
++      "resolved": "https://registry.npmjs.org/@lottiefiles/dotlottie-react/-/dotlottie-react-0.13.5.tgz",
++      "integrity": "sha512-4U5okwjRqDPkjB572hfZtLXJ/LGfCo6vDwUB2KIPEUoSgqbIlw+UrbnaqVp3GS+dRvhMD27F2JObpHpYRlpF0Q==",
++      "license": "MIT",
++      "dependencies": {
++        "@lottiefiles/dotlottie-web": "0.44.0"
++      },
++      "peerDependencies": {
++        "react": "^17 || ^18 || ^19"
++      }
++    },
++    "node_modules/@lottiefiles/dotlottie-web": {
++      "version": "0.44.0",
++      "resolved": "https://registry.npmjs.org/@lottiefiles/dotlottie-web/-/dotlottie-web-0.44.0.tgz",
++      "integrity": "sha512-IUWKVciDJI/BMWDWnh7j0Ngd0N8q9ySRAwm84aDqIE07qpmdZ7x1rkIpBaU1yHSNqNYHeh1Rxsl+LC3CY4f0KA==",
++      "license": "MIT"
++    },
+     "node_modules/@noxcturnal/noxcturnal-darwin-arm64": {
+       "version": "0.1.12",
+       "resolved": "https://registry.npmjs.org/@noxcturnal/noxcturnal-darwin-arm64/-/noxcturnal-darwin-arm64-0.1.12.tgz",
+@@ -1895,9 +1911,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1914,9 +1927,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1933,9 +1943,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1952,9 +1959,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -2314,6 +2318,18 @@
+         }
+       }
+     },
++    "node_modules/@react-native-async-storage/async-storage": {
++      "version": "2.2.0",
++      "resolved": "https://registry.npmjs.org/@react-native-async-storage/async-storage/-/async-storage-2.2.0.tgz",
++      "integrity": "sha512-gvRvjR5JAaUZF8tv2Kcq/Gbt3JHwbKFYfmb445rhOj6NUMx3qPLixmDx5pZAyb9at1bYvJ4/eTUipU5aki45xw==",
++      "license": "MIT",
++      "dependencies": {
++        "merge-options": "^3.0.4"
++      },
++      "peerDependencies": {
++        "react-native": "^0.0.0-0 || >=0.65 <1.0"
++      }
++    },
+     "node_modules/@react-native-masked-view/masked-view": {
+       "version": "0.3.2",
+       "resolved": "https://registry.npmjs.org/@react-native-masked-view/masked-view/-/masked-view-0.3.2.tgz",
+@@ -2598,6 +2614,98 @@
+       "integrity": "sha512-hhyNJ+nbR6ZR7pToHvllEFun9TL0sbL+tk/ON75lo+Xas054uez98qRbsuNt7MBCyZKK4+8Yli/OAGZhmfBZ/g==",
+       "license": "MIT"
+     },
++    "node_modules/@supabase/auth-js": {
++      "version": "2.119.0",
++      "resolved": "https://registry.npmjs.org/@supabase/auth-js/-/auth-js-2.119.0.tgz",
++      "integrity": "sha512-WI7KqJRxqZjm77PlRO/VfKretL4SG8g8stWfBmpyx9To+fFapZlSbXA8QkduoMvr72rRpIF24ZLrjktBrp+ZFA==",
++      "license": "MIT",
++      "dependencies": {
++        "tslib": "2.8.1"
++      },
++      "engines": {
++        "node": ">=22.0.0"
++      }
++    },
++    "node_modules/@supabase/functions-js": {
++      "version": "2.119.0",
++      "resolved": "https://registry.npmjs.org/@supabase/functions-js/-/functions-js-2.119.0.tgz",
++      "integrity": "sha512-0aOdF/Y4lA+62K02nwZClfAthXmFEml0od42q3yy/9t3bBitomAOYEatTFSnxT/5UeeIDNn2DOnXTdAP0sqGNQ==",
++      "license": "MIT",
++      "dependencies": {
++        "tslib": "2.8.1"
++      },
++      "engines": {
++        "node": ">=22.0.0"
++      }
++    },
++    "node_modules/@supabase/phoenix": {
++      "version": "0.4.5",
++      "resolved": "https://registry.npmjs.org/@supabase/phoenix/-/phoenix-0.4.5.tgz",
++      "integrity": "sha512-aAn9H9ovVyeApKy11OWOrrOGq8DV68yWeH4ud2lN9fzn4aO8Zb5GLL9m1pUg9nLqIcT+ZDfAcsZe0E/nqdv2lw==",
++      "license": "MIT"
++    },
++    "node_modules/@supabase/postgrest-js": {
++      "version": "2.119.0",
++      "resolved": "https://registry.npmjs.org/@supabase/postgrest-js/-/postgrest-js-2.119.0.tgz",
++      "integrity": "sha512-qBmcjEFO7Ptyf5qvOXYJa1s4bfA4zsMIFf2i+h2zd6RRTDLwquX8z1mnS9djNOJjbiO1OGFh5Y2Lc2k2pA8TMw==",
++      "license": "MIT",
++      "dependencies": {
++        "tslib": "2.8.1"
++      },
++      "engines": {
++        "node": ">=22.0.0"
++      }
++    },
++    "node_modules/@supabase/realtime-js": {
++      "version": "2.119.0",
++      "resolved": "https://registry.npmjs.org/@supabase/realtime-js/-/realtime-js-2.119.0.tgz",
++      "integrity": "sha512-fPzxt+SAYweqsZUCSZma2dvN+HT6lVjwWj8BbkVwapW6wNf1odUi+ATYN7svX4Zm9vt0kz0l0VzINAUAA38FEg==",
++      "license": "MIT",
++      "dependencies": {
++        "@supabase/phoenix": "0.4.5",
++        "tslib": "2.8.1"
++      },
++      "engines": {
++        "node": ">=22.0.0"
++      }
++    },
++    "node_modules/@supabase/storage-js": {
++      "version": "2.119.0",
++      "resolved": "https://registry.npmjs.org/@supabase/storage-js/-/storage-js-2.119.0.tgz",
++      "integrity": "sha512-htx1dSCnSJVPlx2BNSgLSUDvLMxuGbYa6pUPl5xoCs4as4cIhBVwuxj78zbggCyPHxLnEXjsV/qvlDsVjpodKw==",
++      "license": "MIT",
++      "dependencies": {
++        "iceberg-js": "^0.8.1",
++        "tslib": "2.8.1"
++      },
++      "engines": {
++        "node": ">=22.0.0"
++      }
++    },
++    "node_modules/@supabase/supabase-js": {
++      "version": "2.119.0",
++      "resolved": "https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.119.0.tgz",
++      "integrity": "sha512-MKP49G6bJbPhvsZDegZ/IXS/ITApPgplDCF5+F65KZ5kIArS5Y90WFxwvWYALx2bsxdrSuHvkCiXHYr3dU8+sw==",
++      "license": "MIT",
++      "dependencies": {
++        "@supabase/auth-js": "2.119.0",
++        "@supabase/functions-js": "2.119.0",
++        "@supabase/postgrest-js": "2.119.0",
++        "@supabase/realtime-js": "2.119.0",
++        "@supabase/storage-js": "2.119.0"
++      },
++      "engines": {
++        "node": ">=22.0.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0"
++      },
++      "peerDependenciesMeta": {
++        "@opentelemetry/api": {
++          "optional": true
++        }
++      }
++    },
+     "node_modules/@types/istanbul-lib-coverage": {
+       "version": "2.0.6",
+       "resolved": "https://registry.npmjs.org/@types/istanbul-lib-coverage/-/istanbul-lib-coverage-2.0.6.tgz",
+@@ -4565,6 +4673,15 @@
+       "integrity": "sha512-WDC/ui2VVRrz3jOVi+XtjqkDjiVjTtFaAGiW37k6b+ohyQ5wYDOGkvCZa8+H0nx3gyvv0+BST9xuOgIyGQ00gw==",
+       "license": "BSD-3-Clause"
+     },
++    "node_modules/iceberg-js": {
++      "version": "0.8.1",
++      "resolved": "https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz",
++      "integrity": "sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
+     "node_modules/ignore": {
+       "version": "5.3.2",
+       "resolved": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+@@ -4652,6 +4769,15 @@
+         "node": ">=0.12.0"
+       }
+     },
++    "node_modules/is-plain-obj": {
++      "version": "2.1.0",
++      "resolved": "https://registry.npmjs.org/is-plain-obj/-/is-plain-obj-2.1.0.tgz",
++      "integrity": "sha512-YWnfyRwxL/+SsrWYfOpUtz5b3YD+nyfkHvjbcanzk8zgyO4ASD67uVMRt8k5bM4lLMDnXfriRhOpemw+NfT1eA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=8"
++      }
++    },
+     "node_modules/is-wsl": {
+       "version": "2.2.0",
+       "resolved": "https://registry.npmjs.org/is-wsl/-/is-wsl-2.2.0.tgz",
+@@ -4982,9 +5108,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -5005,9 +5128,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -5028,9 +5148,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -5051,9 +5168,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -5249,6 +5363,18 @@
+       "integrity": "sha512-zYiwtZUcYyXKo/np96AGZAckk+FWWsUdJ3cHGGmld7+AhvcWmQyGCYUh1hc4Q/pkOhb65dQR/pqCyK0cOaHz4Q==",
+       "license": "MIT"
+     },
++    "node_modules/merge-options": {
++      "version": "3.0.4",
++      "resolved": "https://registry.npmjs.org/merge-options/-/merge-options-3.0.4.tgz",
++      "integrity": "sha512-2Sug1+knBjkaMsMgf1ctR1Ujx+Ayku4EdJN4Z+C2+JzoeF7A3OZ9KM2GY0CpQS51NR61LTurMJrRKPhSs3ZRTQ==",
++      "license": "MIT",
++      "dependencies": {
++        "is-plain-obj": "^2.1.0"
++      },
++      "engines": {
++        "node": ">=10"
++      }
++    },
+     "node_modules/merge-stream": {
+       "version": "2.0.0",
+       "resolved": "https://registry.npmjs.org/merge-stream/-/merge-stream-2.0.0.tgz",
+@@ -6708,6 +6834,15 @@
+         "react-native": "*"
+       }
+     },
++    "node_modules/react-native-url-polyfill": {
++      "version": "4.0.0",
++      "resolved": "https://registry.npmjs.org/react-native-url-polyfill/-/react-native-url-polyfill-4.0.0.tgz",
++      "integrity": "sha512-eqYM3wBAA0eL1sPYbBAoNfbES3+NkgcxUdelQ7QzmoVtqKB5qGG0U13MPTRUroAWK+y2EoJFS3MZUK0fwTf0pA==",
++      "license": "MIT",
++      "peerDependencies": {
++        "react-native": "*"
++      }
++    },
+     "node_modules/react-native-web": {
+       "version": "0.21.4",
+       "resolved": "https://registry.npmjs.org/react-native-web/-/react-native-web-0.21.4.tgz",
+@@ -7446,6 +7581,12 @@
+       "integrity": "sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==",
+       "license": "MIT"
+     },
++    "node_modules/tslib": {
++      "version": "2.8.1",
++      "resolved": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
++      "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
++      "license": "0BSD"
++    },
+     "node_modules/type-fest": {
+       "version": "0.7.1",
+       "resolved": "https://registry.npmjs.org/type-fest/-/type-fest-0.7.1.tgz",
+diff --git a/package.json b/package.json
+index e9883e9..f55a0e5 100644
+--- a/package.json
++++ b/package.json
+@@ -4,6 +4,9 @@
+   "main": "expo-router/entry",
+   "dependencies": {
+     "@expo/ui": "~58.0.27",
++    "@lottiefiles/dotlottie-react": "^0.13.5",
++    "@react-native-async-storage/async-storage": "2.2.0",
++    "@supabase/supabase-js": "^2.119.0",
+     "expo": "~58.0.23",
+     "expo-constants": "~58.0.15",
+     "expo-device": "~58.0.5",
+@@ -25,6 +28,7 @@
+     "react-native-reanimated": "4.7.1",
+     "react-native-safe-area-context": "~5.11.1",
+     "react-native-screens": "~4.30.1",
++    "react-native-url-polyfill": "^4.0.0",
+     "react-native-web": "~0.21.4",
+     "react-native-worklets": "0.13.0"
+   },
+diff --git a/src/app/(tabs)/_layout.tsx b/src/app/(tabs)/_layout.tsx
+new file mode 100644
+index 0000000..685425f
+--- /dev/null
++++ b/src/app/(tabs)/_layout.tsx
+@@ -0,0 +1,5 @@
++import AppTabs from '@/components/app-tabs';
++
++export default function TabsLayout() {
++  return <AppTabs />;
++}
+diff --git a/src/app/explore.tsx b/src/app/(tabs)/explore.tsx
+similarity index 100%
+rename from src/app/explore.tsx
+rename to src/app/(tabs)/explore.tsx
+diff --git a/src/app/index.tsx b/src/app/(tabs)/index.tsx
+similarity index 95%
+rename from src/app/index.tsx
+rename to src/app/(tabs)/index.tsx
+index 1cc31b2..74d27b3 100644
+--- a/src/app/index.tsx
++++ b/src/app/(tabs)/index.tsx
+@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
+ import { Platform, StyleSheet } from 'react-native';
+ import { SafeAreaView } from 'react-native-safe-area-context';
+ 
++import { AccountCard } from '@/components/account-card';
+ import { HintRow } from '@/components/hint-row';
+ import { ThemedText } from '@/components/themed-text';
+ import { ThemedView } from '@/components/themed-view';
+@@ -32,9 +33,11 @@ export default function HomeScreen() {
+   return (
+     <ThemedView style={styles.container}>
+       <SafeAreaView style={styles.safeArea}>
++        <AccountCard />
++
+         <ThemedView style={styles.heroSection}>
+           <Image
+-            source={require('../../assets/images/app-logo.png')}
++            source={require('@/assets/images/app-logo.png')}
+             style={styles.logo}
+             contentFit="contain"
+           />
+diff --git a/src/app/_layout.tsx b/src/app/_layout.tsx
+index e8a9df5..acf6a19 100644
+--- a/src/app/_layout.tsx
++++ b/src/app/_layout.tsx
+@@ -1,18 +1,46 @@
+-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
++import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+ import * as SplashScreen from 'expo-splash-screen';
+ import { useColorScheme } from 'react-native';
+ 
+-import AppTabs from '@/components/app-tabs';
+ import { LoadingScreen } from '@/components/loading-screen';
++import { useAuth } from '@/hooks/use-auth';
++import AuthProvider from '@/providers/auth-provider';
+ 
+ SplashScreen.preventAutoHideAsync();
+ 
+-export default function TabLayout() {
++function RootNavigator() {
++  const { isSignedIn, isLoading } = useAuth();
++
++  // Wait for the saved session before mounting any route, otherwise a signed-in
++  // user opening /explore would be bounced to /login and then to the home tab.
++  if (isLoading) return null;
++
++  return (
++    <Stack screenOptions={{ headerShown: false }}>
++      <Stack.Protected guard={isSignedIn} redirectTo="/login">
++        <Stack.Screen name="(tabs)" />
++      </Stack.Protected>
++      <Stack.Protected guard={!isSignedIn} redirectTo="/">
++        <Stack.Screen name="login" />
++      </Stack.Protected>
++    </Stack>
++  );
++}
++
++/** Keeps the animated loading screen up until the saved session has been read. */
++function BootLoadingScreen() {
++  const { isLoading } = useAuth();
++  return <LoadingScreen ready={!isLoading} />;
++}
++
++export default function RootLayout() {
+   const colorScheme = useColorScheme();
+   return (
+     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+-      <LoadingScreen />
+-      <AppTabs />
++      <AuthProvider>
++        <RootNavigator />
++        <BootLoadingScreen />
++      </AuthProvider>
+     </ThemeProvider>
+   );
+ }
+diff --git a/src/app/login.tsx b/src/app/login.tsx
+new file mode 100644
+index 0000000..d513d26
+--- /dev/null
++++ b/src/app/login.tsx
+@@ -0,0 +1,448 @@
++import { StatusBar } from 'expo-status-bar';
++import { useRef, useState } from 'react';
++import {
++  ActivityIndicator,
++  KeyboardAvoidingView,
++  Platform,
++  Pressable,
++  ScrollView,
++  StyleSheet,
++  Text,
++  TextInput,
++  View,
++  type TextInputInstance,
++} from 'react-native';
++
++import { BrandHero, bootIntro } from '@/components/brand-hero';
++import { Brand } from '@/constants/brand';
++import { Spacing } from '@/constants/theme';
++import { useAuth } from '@/hooks/use-auth';
++import { isSupabaseConfigured } from '@/lib/supabase';
++
++type Mode = 'login' | 'signup';
++type Field = 'name' | 'email' | 'password';
++
++const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
++const MIN_PASSWORD_LENGTH = 6;
++
++export default function LoginScreen() {
++  const { signIn, signUp } = useAuth();
++
++  // While the boot loading screen is still covering this screen, show the
++  // finished logo. Later visits (after logging out) play the animation.
++  const [heroMode] = useState<'play' | 'settled'>(() => (bootIntro.active ? 'settled' : 'play'));
++
++  const [mode, setMode] = useState<Mode>('login');
++  const [name, setName] = useState('');
++  const [email, setEmail] = useState('');
++  const [password, setPassword] = useState('');
++  const [showPassword, setShowPassword] = useState(false);
++  const [focused, setFocused] = useState<Field | null>(null);
++  const [submitting, setSubmitting] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [notice, setNotice] = useState<string | null>(null);
++
++  const emailRef = useRef<TextInputInstance>(null);
++  const passwordRef = useRef<TextInputInstance>(null);
++
++  const isSignUp = mode === 'signup';
++
++  function switchMode(next: Mode) {
++    if (next === mode || submitting) return;
++    setMode(next);
++    setError(null);
++    setNotice(null);
++    setShowPassword(false);
++  }
++
++  async function onSubmit() {
++    if (submitting) return;
++    setError(null);
++    setNotice(null);
++
++    const trimmedEmail = email.trim();
++
++    if (!isSupabaseConfigured) {
++      setError('Supabase is not connected yet. See the note above, then restart the dev server.');
++      return;
++    }
++    if (!EMAIL_PATTERN.test(trimmedEmail)) {
++      setError('Enter a valid email address.');
++      return;
++    }
++    if (password.length < MIN_PASSWORD_LENGTH) {
++      setError(`Your password needs at least ${MIN_PASSWORD_LENGTH} characters.`);
++      return;
++    }
++
++    setSubmitting(true);
++    try {
++      if (isSignUp) {
++        const result = await signUp(trimmedEmail, password, name.trim());
++        if (result.error) {
++          setError(result.error);
++        } else if (result.needsEmailConfirmation) {
++          setMode('login');
++          setPassword('');
++          setShowPassword(false);
++          setNotice(`We sent a confirmation link to ${trimmedEmail}. Open it, then log in here.`);
++        }
++        // Otherwise a session already exists and the route guard takes over.
++      } else {
++        const result = await signIn(trimmedEmail, password);
++        if (result.error) setError(result.error);
++      }
++    } finally {
++      setSubmitting(false);
++    }
++  }
++
++  return (
++    <View style={styles.screen}>
++      <StatusBar style="light" />
++      <KeyboardAvoidingView
++        style={styles.flex}
++        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
++        <ScrollView
++          style={styles.flex}
++          contentContainerStyle={styles.scrollContent}
++          keyboardShouldPersistTaps="handled"
++          showsVerticalScrollIndicator={false}>
++          <BrandHero mode={heroMode} />
++
++          <View style={styles.form}>
++            {!isSupabaseConfigured && (
++              <View style={styles.banner} accessibilityRole="alert">
++                <Text style={styles.bannerTitle}>Supabase is not connected</Text>
++                <Text style={styles.bannerBody}>
++                  Copy .env.example to .env.local, add your project URL and publishable key, then
++                  restart with npx expo start --clear.
++                </Text>
++              </View>
++            )}
++
++            <Text style={styles.heading} accessibilityRole="header">
++              {isSignUp ? 'Create your account' : 'Welcome back'}
++            </Text>
++            <Text style={styles.subheading}>
++              {isSignUp
++                ? 'Sign up to start preparing with Bible Connection.'
++                : 'Log in to pick up where you left off.'}
++            </Text>
++
++            <View style={styles.segment} accessibilityRole="tablist">
++              <SegmentButton
++                label="Log in"
++                selected={!isSignUp}
++                onPress={() => switchMode('login')}
++              />
++              <SegmentButton
++                label="Sign up"
++                selected={isSignUp}
++                onPress={() => switchMode('signup')}
++              />
++            </View>
++
++            {isSignUp && (
++              <LabeledInput label="Name (optional)">
++                <TextInput
++                  value={name}
++                  onChangeText={setName}
++                  onFocus={() => setFocused('name')}
++                  onBlur={() => setFocused(null)}
++                  onSubmitEditing={() => emailRef.current?.focus()}
++                  style={[styles.input, focused === 'name' && styles.inputFocused]}
++                  placeholder="Your name"
++                  placeholderTextColor={Brand.textSecondary}
++                  autoCapitalize="words"
++                  autoComplete="name"
++                  textContentType="name"
++                  returnKeyType="next"
++                  editable={!submitting}
++                />
++              </LabeledInput>
++            )}
++
++            <LabeledInput label="Email">
++              <TextInput
++                ref={emailRef}
++                value={email}
++                onChangeText={setEmail}
++                onFocus={() => setFocused('email')}
++                onBlur={() => setFocused(null)}
++                onSubmitEditing={() => passwordRef.current?.focus()}
++                style={[styles.input, focused === 'email' && styles.inputFocused]}
++                placeholder="you@example.com"
++                placeholderTextColor={Brand.textSecondary}
++                autoCapitalize="none"
++                autoCorrect={false}
++                autoComplete="email"
++                keyboardType="email-address"
++                textContentType="emailAddress"
++                returnKeyType="next"
++                editable={!submitting}
++              />
++            </LabeledInput>
++
++            <LabeledInput label="Password">
++              <View style={styles.passwordRow}>
++                <TextInput
++                  ref={passwordRef}
++                  value={password}
++                  onChangeText={setPassword}
++                  onFocus={() => setFocused('password')}
++                  onBlur={() => setFocused(null)}
++                  onSubmitEditing={onSubmit}
++                  style={[
++                    styles.input,
++                    styles.passwordInput,
++                    focused === 'password' && styles.inputFocused,
++                  ]}
++                  placeholder={isSignUp ? `At least ${MIN_PASSWORD_LENGTH} characters` : 'Password'}
++                  placeholderTextColor={Brand.textSecondary}
++                  secureTextEntry={!showPassword}
++                  autoCapitalize="none"
++                  autoCorrect={false}
++                  autoComplete={isSignUp ? 'new-password' : 'current-password'}
++                  textContentType={isSignUp ? 'newPassword' : 'password'}
++                  returnKeyType="go"
++                  editable={!submitting}
++                />
++                <Pressable
++                  onPress={() => setShowPassword((value) => !value)}
++                  style={styles.showToggle}
++                  hitSlop={8}
++                  accessibilityRole="button"
++                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
++                  <Text style={styles.showToggleText}>{showPassword ? 'Hide' : 'Show'}</Text>
++                </Pressable>
++              </View>
++            </LabeledInput>
++
++            {error && (
++              <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
++                {error}
++              </Text>
++            )}
++            {notice && (
++              <Text style={styles.notice} accessibilityLiveRegion="polite">
++                {notice}
++              </Text>
++            )}
++
++            <Pressable
++              onPress={onSubmit}
++              disabled={submitting}
++              style={({ pressed }) => [
++                styles.primaryButton,
++                (pressed || submitting) && styles.primaryButtonPressed,
++              ]}
++              accessibilityRole="button"
++              accessibilityState={{ busy: submitting, disabled: submitting }}>
++              {submitting ? (
++                <ActivityIndicator color={Brand.onAccent} />
++              ) : (
++                <Text style={styles.primaryButtonText}>{isSignUp ? 'Create account' : 'Log in'}</Text>
++              )}
++            </Pressable>
++
++            <Pressable
++              onPress={() => switchMode(isSignUp ? 'login' : 'signup')}
++              style={styles.switchLink}
++              accessibilityRole="button">
++              <Text style={styles.switchText}>
++                {isSignUp ? 'Already have an account? ' : 'New here? '}
++                <Text style={styles.switchTextStrong}>{isSignUp ? 'Log in' : 'Create an account'}</Text>
++              </Text>
++            </Pressable>
++          </View>
++        </ScrollView>
++      </KeyboardAvoidingView>
++    </View>
++  );
++}
++
++function SegmentButton({
++  label,
++  selected,
++  onPress,
++}: {
++  label: string;
++  selected: boolean;
++  onPress: () => void;
++}) {
++  return (
++    <Pressable
++      onPress={onPress}
++      style={[styles.segmentButton, selected && styles.segmentButtonSelected]}
++      accessibilityRole="tab"
++      accessibilityState={{ selected }}>
++      <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>{label}</Text>
++    </Pressable>
++  );
++}
++
++function LabeledInput({ label, children }: { label: string; children: React.ReactNode }) {
++  return (
++    <View style={styles.field}>
++      <Text style={styles.label}>{label}</Text>
++      {children}
++    </View>
++  );
++}
++
++const styles = StyleSheet.create({
++  flex: {
++    flex: 1,
++  },
++  screen: {
++    flex: 1,
++    backgroundColor: Brand.background,
++  },
++  scrollContent: {
++    flexGrow: 1,
++    alignItems: 'center',
++    paddingBottom: Spacing.six,
++  },
++  form: {
++    width: '100%',
++    maxWidth: 420,
++    paddingHorizontal: Spacing.four,
++    paddingTop: Spacing.three,
++    gap: Spacing.three,
++  },
++  heading: {
++    color: Brand.text,
++    fontSize: 28,
++    lineHeight: 34,
++    fontWeight: '700',
++  },
++  subheading: {
++    color: Brand.textSecondary,
++    fontSize: 15,
++    lineHeight: 22,
++    marginTop: -Spacing.two,
++  },
++  segment: {
++    flexDirection: 'row',
++    backgroundColor: Brand.surface,
++    borderColor: Brand.border,
++    borderWidth: 1,
++    borderRadius: 14,
++    padding: 4,
++  },
++  segmentButton: {
++    flex: 1,
++    minHeight: 40,
++    borderRadius: 10,
++    alignItems: 'center',
++    justifyContent: 'center',
++  },
++  segmentButtonSelected: {
++    backgroundColor: Brand.border,
++  },
++  segmentText: {
++    color: Brand.textSecondary,
++    fontSize: 15,
++    fontWeight: '600',
++  },
++  segmentTextSelected: {
++    color: Brand.text,
++  },
++  field: {
++    gap: Spacing.two,
++  },
++  label: {
++    color: Brand.textSecondary,
++    fontSize: 13,
++    fontWeight: '600',
++    letterSpacing: 0.3,
++  },
++  input: {
++    minHeight: 52,
++    borderRadius: 14,
++    borderWidth: 1,
++    borderColor: Brand.border,
++    backgroundColor: Brand.surface,
++    color: Brand.text,
++    paddingHorizontal: Spacing.three,
++    // 16px keeps iOS Safari from zooming into the field on web.
++    fontSize: 16,
++    ...Platform.select({ web: { outlineWidth: 0 }, default: {} }),
++  },
++  inputFocused: {
++    borderColor: Brand.info,
++  },
++  passwordRow: {
++    justifyContent: 'center',
++  },
++  passwordInput: {
++    paddingRight: 72,
++  },
++  showToggle: {
++    position: 'absolute',
++    right: Spacing.three,
++    paddingVertical: Spacing.two,
++  },
++  showToggleText: {
++    color: Brand.info,
++    fontSize: 14,
++    fontWeight: '600',
++  },
++  error: {
++    color: Brand.danger,
++    fontSize: 14,
++    lineHeight: 20,
++  },
++  notice: {
++    color: Brand.info,
++    fontSize: 14,
++    lineHeight: 20,
++  },
++  primaryButton: {
++    minHeight: 52,
++    borderRadius: 14,
++    backgroundColor: Brand.accent,
++    alignItems: 'center',
++    justifyContent: 'center',
++    marginTop: Spacing.one,
++  },
++  primaryButtonPressed: {
++    opacity: 0.75,
++  },
++  primaryButtonText: {
++    color: Brand.onAccent,
++    fontSize: 16,
++    fontWeight: '700',
++  },
++  switchLink: {
++    alignSelf: 'center',
++    paddingVertical: Spacing.two,
++  },
++  switchText: {
++    color: Brand.textSecondary,
++    fontSize: 14,
++  },
++  switchTextStrong: {
++    color: Brand.text,
++    fontWeight: '700',
++  },
++  banner: {
++    backgroundColor: Brand.surface,
++    borderColor: Brand.accent,
++    borderWidth: 1,
++    borderRadius: 14,
++    padding: Spacing.three,
++    gap: Spacing.one,
++  },
++  bannerTitle: {
++    color: Brand.accent,
++    fontSize: 14,
++    fontWeight: '700',
++  },
++  bannerBody: {
++    color: Brand.textSecondary,
++    fontSize: 13,
++    lineHeight: 19,
++  },
++});
+diff --git a/src/components/account-card.tsx b/src/components/account-card.tsx
+new file mode 100644
+index 0000000..9d8a38c
+--- /dev/null
++++ b/src/components/account-card.tsx
+@@ -0,0 +1,66 @@
++import { useState } from 'react';
++import { Pressable, StyleSheet, View } from 'react-native';
++
++import { ThemedText } from '@/components/themed-text';
++import { ThemedView } from '@/components/themed-view';
++import { Spacing } from '@/constants/theme';
++import { useAuth } from '@/hooks/use-auth';
++
++/** Shows who is signed in and lets them log out. */
++export function AccountCard() {
++  const { user, signOut } = useAuth();
++  const [busy, setBusy] = useState(false);
++
++  const fullName =
++    typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
++
++  async function onLogOut() {
++    if (busy) return;
++    setBusy(true);
++    await signOut();
++    // The auth listener clears the session and the route guard returns to /login.
++    setBusy(false);
++  }
++
++  return (
++    <ThemedView type="backgroundElement" style={styles.card}>
++      <View style={styles.identity}>
++        <ThemedText type="small" themeColor="textSecondary">
++          Signed in as
++        </ThemedText>
++        <ThemedText numberOfLines={1}>{fullName || user?.email}</ThemedText>
++        {fullName ? (
++          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
++            {user?.email}
++          </ThemedText>
++        ) : null}
++      </View>
++      <Pressable
++        onPress={onLogOut}
++        disabled={busy}
++        hitSlop={8}
++        accessibilityRole="button"
++        style={({ pressed }) => (pressed || busy) && styles.pressed}>
++        <ThemedText type="linkPrimary">Log out</ThemedText>
++      </Pressable>
++    </ThemedView>
++  );
++}
++
++const styles = StyleSheet.create({
++  card: {
++    alignSelf: 'stretch',
++    flexDirection: 'row',
++    alignItems: 'center',
++    gap: Spacing.three,
++    paddingHorizontal: Spacing.three,
++    paddingVertical: Spacing.three,
++    borderRadius: Spacing.four,
++  },
++  identity: {
++    flex: 1,
++  },
++  pressed: {
++    opacity: 0.6,
++  },
++});
+diff --git a/src/components/brand-hero.tsx b/src/components/brand-hero.tsx
+new file mode 100644
+index 0000000..e6cf123
+--- /dev/null
++++ b/src/components/brand-hero.tsx
+@@ -0,0 +1,91 @@
++import LottieView from 'lottie-react-native';
++import { StyleSheet, View } from 'react-native';
++import { useSafeAreaInsets } from 'react-native-safe-area-context';
++
++import { Spacing } from '@/constants/theme';
++
++const ANIMATION = require('@/assets/Animation/bible-connection.json');
++
++const LAST_FRAME = ANIMATION.op - 1;
++
++/**
++ * The same animation cut down to its final frame. It renders the finished logo
++ * on every platform without needing the `progress` prop, which Lottie does not
++ * support on web.
++ */
++const SETTLED_ANIMATION = { ...ANIMATION, ip: LAST_FRAME, op: LAST_FRAME + 1 };
++
++/** The animation canvas is 1536x1024, but the artwork only fills the middle band. */
++const CANVAS_ASPECT = 1536 / 1024;
++const CROP_ASPECT = 2.1;
++const MAX_WIDTH = 460;
++
++/**
++ * Tracks whether the boot loading screen is still on top. The sign-in screen
++ * mounts underneath it, so while this is true the hero shows the finished logo
++ * instead of replaying an animation the user just watched.
++ */
++export const bootIntro = { active: true };
++
++type BrandHeroProps = {
++  /** `play` runs the animation once. `settled` shows the finished logo. */
++  mode?: 'play' | 'settled';
++  onLoaded?: () => void;
++  onFinish?: (isCancelled: boolean) => void;
++  onFailure?: () => void;
++};
++
++/**
++ * The logo animation, placed in the upper section of the screen. The loading
++ * screen and the sign-in screen both render this, so the logo does not move when
++ * one hands off to the other.
++ */
++export function BrandHero({ mode = 'play', onLoaded, onFinish, onFailure }: BrandHeroProps) {
++  const insets = useSafeAreaInsets();
++
++  return (
++    <View style={[styles.wrap, { paddingTop: insets.top + Spacing.three }]}>
++      <View
++        style={styles.crop}
++        accessible
++        accessibilityRole="image"
++        accessibilityLabel="Bible Connection logo">
++        <View style={styles.canvas} pointerEvents="none">
++          <LottieView
++            source={mode === 'settled' ? SETTLED_ANIMATION : ANIMATION}
++            autoPlay
++            loop={false}
++            resizeMode="contain"
++            style={StyleSheet.absoluteFill}
++            // On web the component ignores `style` and sizes itself from `webStyle`.
++            webStyle={{ width: '100%', height: '100%' }}
++            onAnimationLoaded={onLoaded}
++            onAnimationFinish={onFinish}
++            onAnimationFailure={onFailure}
++          />
++        </View>
++      </View>
++    </View>
++  );
++}
++
++const styles = StyleSheet.create({
++  wrap: {
++    width: '100%',
++    alignItems: 'center',
++  },
++  crop: {
++    width: '100%',
++    maxWidth: MAX_WIDTH,
++    aspectRatio: CROP_ASPECT,
++    overflow: 'hidden',
++  },
++  // Taller than the crop box so the empty bands above and below the artwork are
++  // trimmed. 100% x 140% matches the canvas ratio exactly: 2.1 / 1.4 = 1.5.
++  canvas: {
++    position: 'absolute',
++    width: '100%',
++    height: `${(CROP_ASPECT / CANVAS_ASPECT) * 100}%`,
++    top: `${-((CROP_ASPECT / CANVAS_ASPECT - 1) / 2) * 100}%`,
++  },
++});
+diff --git a/src/components/loading-screen.tsx b/src/components/loading-screen.tsx
+index 5f3d2ab..edc3a5f 100644
+--- a/src/components/loading-screen.tsx
++++ b/src/components/loading-screen.tsx
+@@ -1,13 +1,11 @@
+ import * as SplashScreen from 'expo-splash-screen';
+-import LottieView from 'lottie-react-native';
++import { StatusBar } from 'expo-status-bar';
+ import { useEffect, useRef, useState } from 'react';
+ import { StyleSheet } from 'react-native';
+ import Animated, { FadeOut } from 'react-native-reanimated';
+ 
+-const LOADING_ANIMATION = require('@/assets/Animation/bible-connection.json');
+-
+-/** Must match the native splash `backgroundColor` in app.json. */
+-const LOADING_BACKGROUND = '#040A1F';
++import { BrandHero, bootIntro } from '@/components/brand-hero';
++import { Brand } from '@/constants/brand';
+ 
+ const FADE_OUT_MS = 400;
+ /** Safety net: never trap the user behind the loading screen. */
+@@ -26,6 +24,8 @@ export function LoadingScreen({ ready = true }: LoadingScreenProps) {
+   const [timedOut, setTimedOut] = useState(false);
+   const splashHidden = useRef(false);
+ 
++  const finished = timedOut || (animationDone && ready);
++
+   // The native splash stays up until the animation is loaded, so the handoff
+   // never shows an empty frame.
+   function hideNativeSplash() {
+@@ -42,25 +42,26 @@ export function LoadingScreen({ ready = true }: LoadingScreenProps) {
+     return () => clearTimeout(timer);
+   }, []);
+ 
+-  if (timedOut || (animationDone && ready)) return null;
++  useEffect(() => {
++    if (finished) bootIntro.active = false;
++  }, [finished]);
++
++  if (finished) return null;
+ 
+   return (
+     <Animated.View
+       exiting={FadeOut.duration(FADE_OUT_MS)}
+       accessibilityRole="progressbar"
+       accessibilityLabel="Loading"
+-      style={[styles.overlay, { backgroundColor: LOADING_BACKGROUND }]}>
+-      <LottieView
+-        source={LOADING_ANIMATION}
+-        autoPlay
+-        loop={false}
+-        resizeMode="contain"
+-        style={styles.animation}
+-        onAnimationLoaded={hideNativeSplash}
+-        onAnimationFinish={(isCancelled) => {
++      style={[styles.overlay, { backgroundColor: Brand.background }]}>
++      <StatusBar style="light" />
++      <BrandHero
++        mode="play"
++        onLoaded={hideNativeSplash}
++        onFinish={(isCancelled) => {
+           if (!isCancelled) setAnimationDone(true);
+         }}
+-        onAnimationFailure={() => {
++        onFailure={() => {
+           hideNativeSplash();
+           setAnimationDone(true);
+         }}
+@@ -73,12 +74,7 @@ const styles = StyleSheet.create({
+   overlay: {
+     ...StyleSheet.absoluteFill,
+     alignItems: 'center',
+-    justifyContent: 'center',
++    justifyContent: 'flex-start',
+     zIndex: 1000,
+   },
+-  animation: {
+-    width: '90%',
+-    maxWidth: 600,
+-    aspectRatio: 1536 / 1024, // the animation's 1536x1024 canvas
+-  },
+-});
+\ No newline at end of file
++});
+diff --git a/src/constants/brand.ts b/src/constants/brand.ts
+new file mode 100644
+index 0000000..426e7b4
+--- /dev/null
++++ b/src/constants/brand.ts
+@@ -0,0 +1,19 @@
++/**
++ * Brand palette for the loading and sign-in screens. These screens stay on the
++ * same deep navy as the native splash (see app.json) in light and dark mode so
++ * the logo animation always sits on the background it was designed for.
++ */
++export const Brand = {
++  /** Must match the native splash `backgroundColor` in app.json. */
++  background: '#040A1F',
++  surface: '#0A1430',
++  border: '#1E2D61',
++  text: '#F3F6FF',
++  textSecondary: '#9AA8D1',
++  /** Orange from the logo. */
++  accent: '#FFA400',
++  onAccent: '#1A1000',
++  /** Cyan from the logo. */
++  info: '#3DB8FF',
++  danger: '#FF8A8A',
++} as const;
+diff --git a/src/hooks/use-auth.ts b/src/hooks/use-auth.ts
+new file mode 100644
+index 0000000..20968dd
+--- /dev/null
++++ b/src/hooks/use-auth.ts
+@@ -0,0 +1,29 @@
++import type { Session, User } from '@supabase/supabase-js';
++import { createContext, useContext } from 'react';
++
++export type SignUpResult = {
++  error: string | null;
++  /** True when Supabase created the account but is waiting for the email link to be tapped. */
++  needsEmailConfirmation: boolean;
++};
++
++export type AuthData = {
++  session: Session | null;
++  user: User | null;
++  /** True until the stored session (if any) has been read. */
++  isLoading: boolean;
++  isSignedIn: boolean;
++  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
++  signUp: (email: string, password: string, fullName?: string) => Promise<SignUpResult>;
++  signOut: () => Promise<{ error: string | null }>;
++};
++
++export const AuthContext = createContext<AuthData | null>(null);
++
++export function useAuth(): AuthData {
++  const value = useContext(AuthContext);
++  if (!value) {
++    throw new Error('useAuth must be used inside <AuthProvider>.');
++  }
++  return value;
++}
+diff --git a/src/lib/supabase.ts b/src/lib/supabase.ts
+new file mode 100644
+index 0000000..761aebf
+--- /dev/null
++++ b/src/lib/supabase.ts
+@@ -0,0 +1,40 @@
++import AsyncStorage from '@react-native-async-storage/async-storage';
++import { createClient } from '@supabase/supabase-js';
++import { AppState, Platform } from 'react-native';
++import 'react-native-url-polyfill/auto';
++
++const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
++// Supports the newer "publishable" key and the legacy "anon" key.
++const supabaseKey =
++  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
++
++export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
++
++// createClient throws on empty values, which would crash the whole app at import
++// time. Placeholders keep the app running so the login screen can explain what
++// is missing instead.
++export const supabase = createClient(
++  supabaseUrl || 'https://placeholder.supabase.co',
++  supabaseKey || 'placeholder-key',
++  {
++    auth: {
++      // Native needs an explicit store. On web supabase-js uses localStorage, and
++      // falls back to memory during server rendering.
++      ...(Platform.OS !== 'web' ? { storage: AsyncStorage } : {}),
++      autoRefreshToken: true,
++      persistSession: true,
++      detectSessionInUrl: false,
++    },
++  },
++);
++
++// Only refresh tokens while the app is in the foreground.
++if (Platform.OS !== 'web') {
++  AppState.addEventListener('change', (state) => {
++    if (state === 'active') {
++      supabase.auth.startAutoRefresh();
++    } else {
++      supabase.auth.stopAutoRefresh();
++    }
++  });
++}
+diff --git a/src/providers/auth-provider.tsx b/src/providers/auth-provider.tsx
+new file mode 100644
+index 0000000..0d980d4
+--- /dev/null
++++ b/src/providers/auth-provider.tsx
+@@ -0,0 +1,83 @@
++import type { Session } from '@supabase/supabase-js';
++import { useCallback, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
++
++import { AuthContext, type AuthData } from '@/hooks/use-auth';
++import { supabase } from '@/lib/supabase';
++
++export default function AuthProvider({ children }: PropsWithChildren) {
++  const [session, setSession] = useState<Session | null>(null);
++  const [isLoading, setIsLoading] = useState(true);
++
++  useEffect(() => {
++    let active = true;
++
++    supabase.auth
++      .getSession()
++      .then(({ data }) => {
++        if (active) setSession(data.session);
++      })
++      .catch((error) => console.warn('Could not read the saved session:', error))
++      .finally(() => {
++        if (active) setIsLoading(false);
++      });
++
++    // Fires on sign in, sign out, token refresh and user updates. Keep this
++    // callback synchronous: awaiting other supabase calls inside it can deadlock.
++    const {
++      data: { subscription },
++    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
++      setSession(nextSession);
++    });
++
++    return () => {
++      active = false;
++      subscription.unsubscribe();
++    };
++  }, []);
++
++  const signIn = useCallback<AuthData['signIn']>(async (email, password) => {
++    const { error } = await supabase.auth.signInWithPassword({ email, password });
++    return { error: error?.message ?? null };
++  }, []);
++
++  const signUp = useCallback<AuthData['signUp']>(async (email, password, fullName) => {
++    const { data, error } = await supabase.auth.signUp({
++      email,
++      password,
++      options: fullName ? { data: { full_name: fullName } } : undefined,
++    });
++
++    if (error) return { error: error.message, needsEmailConfirmation: false };
++
++    // With email confirmation on, Supabase answers an already-registered address
++    // with a user that has no identities instead of an error.
++    if (data.user && data.user.identities?.length === 0) {
++      return {
++        error: 'An account with this email already exists. Try logging in instead.',
++        needsEmailConfirmation: false,
++      };
++    }
++
++    return { error: null, needsEmailConfirmation: !data.session };
++  }, []);
++
++  const signOut = useCallback<AuthData['signOut']>(async () => {
++    const { error } = await supabase.auth.signOut();
++    return { error: error?.message ?? null };
++  }, []);
++
++  const value = useMemo<AuthData>(
++    () => ({
++      session,
++      user: session?.user ?? null,
++      isLoading,
++      isSignedIn: session !== null,
++      signIn,
++      signUp,
++      signOut,
++    }),
++    [session, isLoading, signIn, signUp, signOut],
++  );
++
++  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
++}

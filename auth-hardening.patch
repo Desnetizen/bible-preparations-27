@@ -1,0 +1,2004 @@
+From 2428f44b40bba1d8683b61ce5dbac4407b0daf3a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 14 Nov 2026 20:37:25 -0400
+Subject: [PATCH] Harden auth: strong passwords, authenticator MFA, reset flow,
+ secure session
+
+- 12-character minimum on sign-up with a strength meter and a Have I Been
+  Pwned range check (only a 5-character hash prefix leaves the device)
+- Session kept in the Keychain / Keystore (chunked SecureStore) instead of
+  plain AsyncStorage; legacy copy is deleted; client uses PKCE
+- Authenticator-app MFA: setup screen, code entry after the password, and a
+  single access state that drives the route guards
+- Forgot-password flow with deep-link code exchange and a new-password screen
+- Security screen: turn two-step verification on/off, change password with
+  the current password re-checked on a throwaway client
+- Changing a password signs out the account's other sessions
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SdUEQ1Zg3sHh1sFh37Vibw
+---
+ src/app/_layout.tsx                  |  49 ++++-
+ src/app/forgot-password.tsx          |  70 +++++++
+ src/app/login.tsx                    |  59 +++++-
+ src/app/mfa-setup.tsx                | 149 ++++++++++++++
+ src/app/mfa-verify.tsx               |  55 ++++++
+ src/app/reset-password.tsx           |  78 ++++++++
+ src/app/security.tsx                 | 218 +++++++++++++++++++++
+ src/components/account-card.tsx      |  30 ++-
+ src/components/auth-form.tsx         | 281 +++++++++++++++++++++++++++
+ src/components/password-strength.tsx |  60 ++++++
+ src/constants/security.ts            |   8 +
+ src/hooks/use-auth.ts                |  35 +++-
+ src/lib/mfa.ts                       | 104 ++++++++++
+ src/lib/password-policy.ts           | 160 +++++++++++++++
+ src/lib/secure-storage.ts            | 101 ++++++++++
+ src/lib/supabase.ts                  |  38 +++-
+ src/providers/auth-provider.tsx      | 186 ++++++++++++++++--
+ 17 files changed, 1640 insertions(+), 41 deletions(-)
+ create mode 100644 src/app/forgot-password.tsx
+ create mode 100644 src/app/mfa-setup.tsx
+ create mode 100644 src/app/mfa-verify.tsx
+ create mode 100644 src/app/reset-password.tsx
+ create mode 100644 src/app/security.tsx
+ create mode 100644 src/components/auth-form.tsx
+ create mode 100644 src/components/password-strength.tsx
+ create mode 100644 src/constants/security.ts
+ create mode 100644 src/lib/mfa.ts
+ create mode 100644 src/lib/password-policy.ts
+ create mode 100644 src/lib/secure-storage.ts
+
+diff --git a/src/app/_layout.tsx b/src/app/_layout.tsx
+index acf6a19..1d54972 100644
+--- a/src/app/_layout.tsx
++++ b/src/app/_layout.tsx
+@@ -1,27 +1,60 @@
+-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
++import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Href } from 'expo-router';
+ import * as SplashScreen from 'expo-splash-screen';
+ import { useColorScheme } from 'react-native';
+ 
+ import { LoadingScreen } from '@/components/loading-screen';
+-import { useAuth } from '@/hooks/use-auth';
++import { useAuth, type AccessState } from '@/hooks/use-auth';
+ import AuthProvider from '@/providers/auth-provider';
+ 
+ SplashScreen.preventAutoHideAsync();
+ 
++/** The one screen that makes sense for each stage of signing in. */
++function homeFor(access: AccessState): Href {
++  switch (access) {
++    case 'signed-out':
++      return '/login';
++    case 'mfa-required':
++      return '/mfa-verify';
++    case 'recovery':
++      return '/reset-password';
++    case 'mfa-setup-required':
++      return '/mfa-setup';
++    default:
++      return '/';
++  }
++}
++
+ function RootNavigator() {
+-  const { isSignedIn, isLoading } = useAuth();
++  const { access, isLoading } = useAuth();
+ 
+   // Wait for the saved session before mounting any route, otherwise a signed-in
+   // user opening /explore would be bounced to /login and then to the home tab.
+-  if (isLoading) return null;
++  // 'checking' is the moment just after a login while its security level is read.
++  if (isLoading || access === 'checking') return null;
++
++  // Anyone who lands on a screen that is not meant for their stage is sent here.
++  const home = homeFor(access);
+ 
+   return (
+     <Stack screenOptions={{ headerShown: false }}>
+-      <Stack.Protected guard={isSignedIn} redirectTo="/login">
+-        <Stack.Screen name="(tabs)" />
+-      </Stack.Protected>
+-      <Stack.Protected guard={!isSignedIn} redirectTo="/">
++      <Stack.Protected guard={access === 'signed-out'} redirectTo={home}>
+         <Stack.Screen name="login" />
++        <Stack.Screen name="forgot-password" />
++      </Stack.Protected>
++      <Stack.Protected guard={access === 'mfa-required'} redirectTo={home}>
++        <Stack.Screen name="mfa-verify" />
++      </Stack.Protected>
++      <Stack.Protected guard={access === 'recovery'} redirectTo={home}>
++        <Stack.Screen name="reset-password" />
++      </Stack.Protected>
++      <Stack.Protected
++        guard={access === 'ready' || access === 'mfa-setup-required'}
++        redirectTo={home}>
++        <Stack.Screen name="mfa-setup" />
++      </Stack.Protected>
++      <Stack.Protected guard={access === 'ready'} redirectTo={home}>
++        <Stack.Screen name="(tabs)" />
++        <Stack.Screen name="security" />
+       </Stack.Protected>
+     </Stack>
+   );
+diff --git a/src/app/forgot-password.tsx b/src/app/forgot-password.tsx
+new file mode 100644
+index 0000000..69e1e05
+--- /dev/null
++++ b/src/app/forgot-password.tsx
+@@ -0,0 +1,70 @@
++import { router } from 'expo-router';
++import { useState } from 'react';
++
++import { AuthScreen, FormField, FormMessage, PrimaryButton, TextLink } from '@/components/auth-form';
++import { useAuth } from '@/hooks/use-auth';
++
++const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
++
++export default function ForgotPasswordScreen() {
++  const { requestPasswordReset } = useAuth();
++  const [email, setEmail] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [notice, setNotice] = useState<string | null>(null);
++
++  async function onSubmit() {
++    if (busy) return;
++    setError(null);
++    setNotice(null);
++
++    const trimmed = email.trim();
++    if (!EMAIL_PATTERN.test(trimmed)) {
++      setError('Enter a valid email address.');
++      return;
++    }
++
++    setBusy(true);
++    const result = await requestPasswordReset(trimmed);
++    setBusy(false);
++
++    if (result.error) {
++      setError(result.error);
++      return;
++    }
++    // The same wording whether or not the address has an account, so this screen
++    // cannot be used to find out who is registered.
++    setNotice(
++      'If an account exists for that email, a reset link is on its way. Open the link on this phone.',
++    );
++  }
++
++  function goBack() {
++    if (router.canGoBack()) router.back();
++    else router.replace('/login');
++  }
++
++  return (
++    <AuthScreen
++      title="Reset your password"
++      subtitle="Enter the email you signed up with and we will send you a link to choose a new password.">
++      <FormField
++        label="Email"
++        value={email}
++        onChangeText={setEmail}
++        onSubmitEditing={onSubmit}
++        placeholder="you@example.com"
++        autoCapitalize="none"
++        autoCorrect={false}
++        autoComplete="email"
++        keyboardType="email-address"
++        textContentType="emailAddress"
++        returnKeyType="send"
++        editable={!busy}
++      />
++      <FormMessage error={error} notice={notice} />
++      <PrimaryButton label="Send reset link" onPress={onSubmit} busy={busy} />
++      <TextLink label="Back to log in" onPress={goBack} disabled={busy} />
++    </AuthScreen>
++  );
++}
+diff --git a/src/app/login.tsx b/src/app/login.tsx
+index d513d26..954c0cc 100644
+--- a/src/app/login.tsx
++++ b/src/app/login.tsx
+@@ -1,3 +1,4 @@
++import { router } from 'expo-router';
+ import { StatusBar } from 'expo-status-bar';
+ import { useRef, useState } from 'react';
+ import {
+@@ -15,18 +16,23 @@ import {
+ 
+ import { BrandHero, bootIntro } from '@/components/brand-hero';
+ import { Brand } from '@/constants/brand';
++import { PasswordStrength } from '@/components/password-strength';
+ import { Spacing } from '@/constants/theme';
+ import { useAuth } from '@/hooks/use-auth';
++import {
++  MIN_PASSWORD_LENGTH,
++  checkPasswordBreached,
++  evaluatePassword,
++} from '@/lib/password-policy';
+ import { isSupabaseConfigured } from '@/lib/supabase';
+ 
+ type Mode = 'login' | 'signup';
+ type Field = 'name' | 'email' | 'password';
+ 
+ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+-const MIN_PASSWORD_LENGTH = 6;
+ 
+ export default function LoginScreen() {
+-  const { signIn, signUp } = useAuth();
++  const { signIn, signUp, linkError, clearLinkError } = useAuth();
+ 
+   // While the boot loading screen is still covering this screen, show the
+   // finished logo. Later visits (after logging out) play the animation.
+@@ -46,6 +52,7 @@ export default function LoginScreen() {
+   const passwordRef = useRef<TextInputInstance>(null);
+ 
+   const isSignUp = mode === 'signup';
++  const passwordReport = evaluatePassword(password, { email, name });
+ 
+   function switchMode(next: Mode) {
+     if (next === mode || submitting) return;
+@@ -70,14 +77,28 @@ export default function LoginScreen() {
+       setError('Enter a valid email address.');
+       return;
+     }
+-    if (password.length < MIN_PASSWORD_LENGTH) {
+-      setError(`Your password needs at least ${MIN_PASSWORD_LENGTH} characters.`);
++    if (password.length === 0) {
++      setError('Enter your password.');
++      return;
++    }
++    // Sign-in accepts any existing password so older accounts are not locked out.
++    // The strict rules apply only when a new password is chosen.
++    if (isSignUp && !passwordReport.meetsPolicy) {
++      setError(passwordReport.issues[0] ?? 'Choose a stronger password.');
+       return;
+     }
+ 
+     setSubmitting(true);
+     try {
+       if (isSignUp) {
++        const breach = await checkPasswordBreached(password);
++        if (breach.status === 'breached') {
++          setError(
++            'This password has appeared in known data breaches. Please choose a different one.',
++          );
++          return;
++        }
++
+         const result = await signUp(trimmedEmail, password, name.trim());
+         if (result.error) {
+           setError(result.error);
+@@ -219,6 +240,8 @@ export default function LoginScreen() {
+               </View>
+             </LabeledInput>
+ 
++            {isSignUp && password.length > 0 && <PasswordStrength report={passwordReport} />}
++
+             {error && (
+               <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                 {error}
+@@ -230,6 +253,25 @@ export default function LoginScreen() {
+               </Text>
+             )}
+ 
++            {linkError && (
++              <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
++                {linkError}
++              </Text>
++            )}
++
++            {!isSignUp && (
++              <Pressable
++                onPress={() => {
++                  clearLinkError();
++                  router.push('/forgot-password');
++                }}
++                style={styles.forgotLink}
++                hitSlop={8}
++                accessibilityRole="button">
++                <Text style={styles.forgotText}>Forgot password?</Text>
++              </Pressable>
++            )}
++
+             <Pressable
+               onPress={onSubmit}
+               disabled={submitting}
+@@ -427,6 +469,15 @@ const styles = StyleSheet.create({
+     color: Brand.text,
+     fontWeight: '700',
+   },
++  forgotLink: {
++    alignSelf: 'flex-end',
++    paddingVertical: Spacing.one,
++  },
++  forgotText: {
++    color: Brand.info,
++    fontSize: 14,
++    fontWeight: '600',
++  },
+   banner: {
+     backgroundColor: Brand.surface,
+     borderColor: Brand.accent,
+diff --git a/src/app/mfa-setup.tsx b/src/app/mfa-setup.tsx
+new file mode 100644
+index 0000000..1b34989
+--- /dev/null
++++ b/src/app/mfa-setup.tsx
+@@ -0,0 +1,149 @@
++import { Image } from 'expo-image';
++import { router } from 'expo-router';
++import { useEffect, useRef, useState } from 'react';
++import { StyleSheet, Text, View } from 'react-native';
++
++import { AuthScreen, FormField, FormMessage, PrimaryButton, TextLink } from '@/components/auth-form';
++import { Brand } from '@/constants/brand';
++import { Spacing } from '@/constants/theme';
++import { useAuth } from '@/hooks/use-auth';
++import { confirmTotpEnrollment, startTotpEnrollment, type TotpEnrollment } from '@/lib/mfa';
++
++/** Groups the secret in fours so it is easier to read out and type. */
++function formatSecret(secret: string): string {
++  return secret.match(/.{1,4}/g)?.join(' ') ?? secret;
++}
++
++export default function MfaSetupScreen() {
++  const { access, signOut, refreshAssurance } = useAuth();
++  // When the app demands an authenticator there is no way out except to log out.
++  const forced = access === 'mfa-setup-required';
++
++  const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
++  const [loadError, setLoadError] = useState<string | null>(null);
++  const [code, setCode] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const started = useRef(false);
++
++  useEffect(() => {
++    // Starting twice would create a second unconfirmed factor.
++    if (started.current) return;
++    started.current = true;
++    void startTotpEnrollment().then((result) => {
++      setEnrollment(result.enrollment);
++      setLoadError(result.error);
++    });
++  }, []);
++
++  function leave() {
++    if (router.canGoBack()) router.back();
++    else router.replace('/');
++  }
++
++  async function onConfirm() {
++    if (busy || !enrollment) return;
++    if (!/^\d{6}$/.test(code)) {
++      setError('Enter the 6-digit code shown in your authenticator app.');
++      return;
++    }
++
++    setError(null);
++    setBusy(true);
++    const result = await confirmTotpEnrollment(enrollment.factorId, code);
++    if (result.error) {
++      setError(result.error);
++      setCode('');
++      setBusy(false);
++      return;
++    }
++
++    await refreshAssurance();
++    setBusy(false);
++    if (!forced) leave();
++  }
++
++  return (
++    <AuthScreen
++      title="Set up your authenticator"
++      subtitle="Scan the code with an app such as Google Authenticator, 1Password or Authy, then enter the 6-digit code it shows.">
++      {loadError ? (
++        <FormMessage error={loadError} />
++      ) : !enrollment ? (
++        <Text style={styles.hint}>Preparing your code…</Text>
++      ) : (
++        <>
++          <View style={styles.qrFrame}>
++            <Image
++              source={{ uri: enrollment.qrCodeUri }}
++              style={styles.qr}
++              contentFit="contain"
++              accessibilityLabel="QR code to scan with your authenticator app"
++            />
++          </View>
++
++          <View style={styles.secretBox}>
++            <Text style={styles.hint}>Cannot scan it? Enter this key in the app instead:</Text>
++            <Text style={styles.secret} selectable>
++              {formatSecret(enrollment.secret)}
++            </Text>
++          </View>
++
++          <FormField
++            label="Code from the app"
++            value={code}
++            onChangeText={(text) => setCode(text.replace(/\D/g, '').slice(0, 6))}
++            onSubmitEditing={onConfirm}
++            placeholder="123456"
++            keyboardType="number-pad"
++            maxLength={6}
++            autoComplete="one-time-code"
++            textContentType="oneTimeCode"
++            returnKeyType="go"
++            editable={!busy}
++          />
++          <FormMessage error={error} />
++          <PrimaryButton label="Turn on two-step verification" onPress={onConfirm} busy={busy} />
++        </>
++      )}
++
++      {forced ? (
++        <TextLink label="Log out" onPress={() => void signOut()} disabled={busy} />
++      ) : (
++        <TextLink label="Cancel" onPress={leave} disabled={busy} />
++      )}
++    </AuthScreen>
++  );
++}
++
++const styles = StyleSheet.create({
++  hint: {
++    color: Brand.textSecondary,
++    fontSize: 14,
++    lineHeight: 20,
++  },
++  qrFrame: {
++    alignSelf: 'center',
++    padding: Spacing.three,
++    borderRadius: 16,
++    backgroundColor: '#FFFFFF',
++  },
++  qr: {
++    width: 192,
++    height: 192,
++  },
++  secretBox: {
++    gap: Spacing.one,
++    padding: Spacing.three,
++    borderRadius: 14,
++    borderWidth: 1,
++    borderColor: Brand.border,
++    backgroundColor: Brand.surface,
++  },
++  secret: {
++    color: Brand.text,
++    fontSize: 16,
++    fontWeight: '600',
++    letterSpacing: 1,
++  },
++});
+diff --git a/src/app/mfa-verify.tsx b/src/app/mfa-verify.tsx
+new file mode 100644
+index 0000000..a3bea83
+--- /dev/null
++++ b/src/app/mfa-verify.tsx
+@@ -0,0 +1,55 @@
++import { useState } from 'react';
++
++import { AuthScreen, FormField, FormMessage, PrimaryButton, TextLink } from '@/components/auth-form';
++import { useAuth } from '@/hooks/use-auth';
++import { verifyTotpCode } from '@/lib/mfa';
++
++/** The second step after the password: the 6-digit code from the authenticator app. */
++export default function MfaVerifyScreen() {
++  const { signOut } = useAuth();
++  const [code, setCode] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  async function onSubmit() {
++    if (busy) return;
++    if (!/^\d{6}$/.test(code)) {
++      setError('Enter the 6-digit code from your authenticator app.');
++      return;
++    }
++
++    setError(null);
++    setBusy(true);
++    const result = await verifyTotpCode(code);
++    if (result.error) {
++      setError(result.error);
++      setCode('');
++    }
++    setBusy(false);
++    // On success the session is upgraded and the router moves on by itself.
++  }
++
++  return (
++    <AuthScreen
++      title="Enter your code"
++      subtitle="Open your authenticator app and type the 6-digit code for Bible Connection.">
++      <FormField
++        label="Authentication code"
++        value={code}
++        onChangeText={(text) => setCode(text.replace(/\D/g, '').slice(0, 6))}
++        onSubmitEditing={onSubmit}
++        placeholder="123456"
++        keyboardType="number-pad"
++        maxLength={6}
++        autoFocus
++        autoComplete="one-time-code"
++        textContentType="oneTimeCode"
++        returnKeyType="go"
++        editable={!busy}
++      />
++      <FormMessage error={error} />
++      <PrimaryButton label="Verify" onPress={onSubmit} busy={busy} />
++      <TextLink label="Log out" onPress={() => void signOut()} disabled={busy} />
++    </AuthScreen>
++  );
++}
+diff --git a/src/app/reset-password.tsx b/src/app/reset-password.tsx
+new file mode 100644
+index 0000000..30a41e1
+--- /dev/null
++++ b/src/app/reset-password.tsx
+@@ -0,0 +1,78 @@
++import { useState } from 'react';
++
++import { AuthScreen, FormField, FormMessage, PrimaryButton, TextLink } from '@/components/auth-form';
++import { PasswordStrength } from '@/components/password-strength';
++import { useAuth } from '@/hooks/use-auth';
++import { checkPasswordBreached, evaluatePassword } from '@/lib/password-policy';
++
++/** Shown after the reset link is opened. Choosing a new password ends the recovery. */
++export default function ResetPasswordScreen() {
++  const { user, updatePassword, signOut } = useAuth();
++  const [password, setPassword] = useState('');
++  const [confirm, setConfirm] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  const report = evaluatePassword(password, { email: user?.email });
++
++  async function onSubmit() {
++    if (busy) return;
++    setError(null);
++
++    if (!report.meetsPolicy) {
++      setError(report.issues[0] ?? 'Choose a stronger password.');
++      return;
++    }
++    if (password !== confirm) {
++      setError('The two passwords do not match.');
++      return;
++    }
++
++    setBusy(true);
++    const breach = await checkPasswordBreached(password);
++    if (breach.status === 'breached') {
++      setError('This password has appeared in known data breaches. Please choose a different one.');
++      setBusy(false);
++      return;
++    }
++
++    const result = await updatePassword(password);
++    if (result.error) setError(result.error);
++    setBusy(false);
++    // On success the recovery ends and the router moves on by itself.
++  }
++
++  return (
++    <AuthScreen title="Choose a new password" subtitle="Pick something you have not used anywhere else.">
++      <FormField
++        label="New password"
++        value={password}
++        onChangeText={setPassword}
++        revealable
++        autoCapitalize="none"
++        autoCorrect={false}
++        autoComplete="new-password"
++        textContentType="newPassword"
++        returnKeyType="next"
++        editable={!busy}
++      />
++      {password.length > 0 ? <PasswordStrength report={report} /> : null}
++      <FormField
++        label="Confirm new password"
++        value={confirm}
++        onChangeText={setConfirm}
++        onSubmitEditing={onSubmit}
++        revealable
++        autoCapitalize="none"
++        autoCorrect={false}
++        autoComplete="new-password"
++        textContentType="newPassword"
++        returnKeyType="go"
++        editable={!busy}
++      />
++      <FormMessage error={error} />
++      <PrimaryButton label="Save new password" onPress={onSubmit} busy={busy} />
++      <TextLink label="Cancel and log out" onPress={() => void signOut()} disabled={busy} />
++    </AuthScreen>
++  );
++}
+diff --git a/src/app/security.tsx b/src/app/security.tsx
+new file mode 100644
+index 0000000..e2a6234
+--- /dev/null
++++ b/src/app/security.tsx
+@@ -0,0 +1,218 @@
++import { router } from 'expo-router';
++import { useEffect, useState } from 'react';
++import { Alert, StyleSheet, Text, View } from 'react-native';
++
++import { AuthScreen, FormField, FormMessage, PrimaryButton, TextLink } from '@/components/auth-form';
++import { PasswordStrength } from '@/components/password-strength';
++import { Brand } from '@/constants/brand';
++import { REQUIRE_MFA } from '@/constants/security';
++import { Spacing } from '@/constants/theme';
++import { useAuth } from '@/hooks/use-auth';
++import { listVerifiedFactors, removeFactor, type VerifiedFactor } from '@/lib/mfa';
++import { checkPasswordBreached, evaluatePassword } from '@/lib/password-policy';
++import { verifyCurrentPassword } from '@/lib/supabase';
++
++export default function SecurityScreen() {
++  const { user, hasMfaFactor, refreshAssurance, updatePassword } = useAuth();
++
++  const [factors, setFactors] = useState<VerifiedFactor[]>([]);
++  const [mfaError, setMfaError] = useState<string | null>(null);
++  const [mfaBusy, setMfaBusy] = useState(false);
++
++  const [current, setCurrent] = useState('');
++  const [next, setNext] = useState('');
++  const [confirm, setConfirm] = useState('');
++  const [passwordBusy, setPasswordBusy] = useState(false);
++  const [passwordError, setPasswordError] = useState<string | null>(null);
++  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
++
++  const email = user?.email ?? '';
++  const report = evaluatePassword(next, { email });
++
++  useEffect(() => {
++    let active = true;
++    void listVerifiedFactors().then((result) => {
++      if (!active) return;
++      setFactors(result.factors);
++      setMfaError(result.error);
++    });
++    return () => {
++      active = false;
++    };
++  }, [hasMfaFactor]);
++
++  function onRemoveFactor(factor: VerifiedFactor) {
++    Alert.alert(
++      'Turn off two-step verification?',
++      'Your account will be protected by your password alone.',
++      [
++        { text: 'Keep it on', style: 'cancel' },
++        {
++          text: 'Turn off',
++          style: 'destructive',
++          onPress: async () => {
++            setMfaBusy(true);
++            setMfaError(null);
++            const result = await removeFactor(factor.id);
++            if (result.error) setMfaError(result.error);
++            else await refreshAssurance();
++            setMfaBusy(false);
++          },
++        },
++      ],
++    );
++  }
++
++  async function onChangePassword() {
++    if (passwordBusy) return;
++    setPasswordError(null);
++    setPasswordNotice(null);
++
++    if (!email) {
++      setPasswordError('This account has no email address to confirm the password with.');
++      return;
++    }
++    if (current.length === 0) {
++      setPasswordError('Enter your current password.');
++      return;
++    }
++    if (!report.meetsPolicy) {
++      setPasswordError(report.issues[0] ?? 'Choose a stronger password.');
++      return;
++    }
++    if (next !== confirm) {
++      setPasswordError('The two new passwords do not match.');
++      return;
++    }
++    if (next === current) {
++      setPasswordError('Your new password must be different from the current one.');
++      return;
++    }
++
++    setPasswordBusy(true);
++    try {
++      const verified = await verifyCurrentPassword(email, current);
++      if (!verified.ok) {
++        setPasswordError(verified.error);
++        return;
++      }
++
++      const breach = await checkPasswordBreached(next);
++      if (breach.status === 'breached') {
++        setPasswordError(
++          'This password has appeared in known data breaches. Please choose a different one.',
++        );
++        return;
++      }
++
++      const result = await updatePassword(next, current);
++      if (result.error) {
++        setPasswordError(result.error);
++        return;
++      }
++
++      setCurrent('');
++      setNext('');
++      setConfirm('');
++      setPasswordNotice('Password updated. Your other devices have been logged out.');
++    } finally {
++      setPasswordBusy(false);
++    }
++  }
++
++  function goBack() {
++    if (router.canGoBack()) router.back();
++    else router.replace('/');
++  }
++
++  return (
++    <AuthScreen title="Security" subtitle={email || undefined}>
++      <View style={styles.card}>
++        <Text style={styles.cardTitle}>Two-step verification</Text>
++        <Text style={styles.cardBody}>
++          {hasMfaFactor
++            ? 'On. A code from your authenticator app is needed every time you log in.'
++            : 'Off. Add an authenticator app so a stolen password alone is not enough to get in.'}
++        </Text>
++        <FormMessage error={mfaError} />
++        {hasMfaFactor ? (
++          REQUIRE_MFA ? null : (
++            <TextLink
++              label={factors[0] ? `Turn off (${factors[0].name})` : 'Turn off'}
++              onPress={() => factors[0] && onRemoveFactor(factors[0])}
++              danger
++              disabled={mfaBusy || factors.length === 0}
++            />
++          )
++        ) : (
++          <PrimaryButton label="Set up authenticator app" onPress={() => router.push('/mfa-setup')} />
++        )}
++      </View>
++
++      <View style={styles.card}>
++        <Text style={styles.cardTitle}>Change password</Text>
++        <FormField
++          label="Current password"
++          value={current}
++          onChangeText={setCurrent}
++          revealable
++          autoCapitalize="none"
++          autoCorrect={false}
++          autoComplete="current-password"
++          textContentType="password"
++          editable={!passwordBusy}
++        />
++        <FormField
++          label="New password"
++          value={next}
++          onChangeText={setNext}
++          revealable
++          autoCapitalize="none"
++          autoCorrect={false}
++          autoComplete="new-password"
++          textContentType="newPassword"
++          editable={!passwordBusy}
++        />
++        {next.length > 0 ? <PasswordStrength report={report} /> : null}
++        <FormField
++          label="Confirm new password"
++          value={confirm}
++          onChangeText={setConfirm}
++          onSubmitEditing={onChangePassword}
++          revealable
++          autoCapitalize="none"
++          autoCorrect={false}
++          autoComplete="new-password"
++          textContentType="newPassword"
++          returnKeyType="go"
++          editable={!passwordBusy}
++        />
++        <FormMessage error={passwordError} notice={passwordNotice} />
++        <PrimaryButton label="Update password" onPress={onChangePassword} busy={passwordBusy} />
++      </View>
++
++      <TextLink label="Done" onPress={goBack} />
++    </AuthScreen>
++  );
++}
++
++const styles = StyleSheet.create({
++  card: {
++    gap: Spacing.three,
++    padding: Spacing.three,
++    borderRadius: 18,
++    borderWidth: 1,
++    borderColor: Brand.border,
++    backgroundColor: Brand.surface,
++  },
++  cardTitle: {
++    color: Brand.text,
++    fontSize: 18,
++    fontWeight: '700',
++  },
++  cardBody: {
++    color: Brand.textSecondary,
++    fontSize: 14,
++    lineHeight: 20,
++  },
++});
+diff --git a/src/components/account-card.tsx b/src/components/account-card.tsx
+index 9d8a38c..5565d0e 100644
+--- a/src/components/account-card.tsx
++++ b/src/components/account-card.tsx
+@@ -1,3 +1,4 @@
++import { router } from 'expo-router';
+ import { useState } from 'react';
+ import { Pressable, StyleSheet, View } from 'react-native';
+ 
+@@ -35,14 +36,23 @@ export function AccountCard() {
+           </ThemedText>
+         ) : null}
+       </View>
+-      <Pressable
+-        onPress={onLogOut}
+-        disabled={busy}
+-        hitSlop={8}
+-        accessibilityRole="button"
+-        style={({ pressed }) => (pressed || busy) && styles.pressed}>
+-        <ThemedText type="linkPrimary">Log out</ThemedText>
+-      </Pressable>
++      <View style={styles.actions}>
++        <Pressable
++          onPress={() => router.push('/security')}
++          hitSlop={8}
++          accessibilityRole="button"
++          style={({ pressed }) => pressed && styles.pressed}>
++          <ThemedText type="linkPrimary">Security</ThemedText>
++        </Pressable>
++        <Pressable
++          onPress={onLogOut}
++          disabled={busy}
++          hitSlop={8}
++          accessibilityRole="button"
++          style={({ pressed }) => (pressed || busy) && styles.pressed}>
++          <ThemedText type="linkPrimary">Log out</ThemedText>
++        </Pressable>
++      </View>
+     </ThemedView>
+   );
+ }
+@@ -60,6 +70,10 @@ const styles = StyleSheet.create({
+   identity: {
+     flex: 1,
+   },
++  actions: {
++    alignItems: 'flex-end',
++    gap: Spacing.two,
++  },
+   pressed: {
+     opacity: 0.6,
+   },
+diff --git a/src/components/auth-form.tsx b/src/components/auth-form.tsx
+new file mode 100644
+index 0000000..bcacc48
+--- /dev/null
++++ b/src/components/auth-form.tsx
+@@ -0,0 +1,281 @@
++import { StatusBar } from 'expo-status-bar';
++import { useState, type ReactNode } from 'react';
++import {
++  ActivityIndicator,
++  KeyboardAvoidingView,
++  Platform,
++  Pressable,
++  ScrollView,
++  StyleSheet,
++  Text,
++  TextInput,
++  View,
++  type TextInputProps,
++} from 'react-native';
++import { useSafeAreaInsets } from 'react-native-safe-area-context';
++
++import { Brand } from '@/constants/brand';
++import { Spacing } from '@/constants/theme';
++
++/** A full-screen form on the brand background with a heading and optional subheading. */
++export function AuthScreen({
++  title,
++  subtitle,
++  children,
++}: {
++  title: string;
++  subtitle?: string;
++  children: ReactNode;
++}) {
++  const insets = useSafeAreaInsets();
++
++  return (
++    <View style={styles.screen}>
++      <StatusBar style="light" />
++      <KeyboardAvoidingView
++        style={styles.flex}
++        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
++        <ScrollView
++          style={styles.flex}
++          contentContainerStyle={[
++            styles.scrollContent,
++            { paddingTop: insets.top + Spacing.five, paddingBottom: insets.bottom + Spacing.five },
++          ]}
++          keyboardShouldPersistTaps="handled"
++          showsVerticalScrollIndicator={false}>
++          <View style={styles.form}>
++            <Text style={styles.heading} accessibilityRole="header">
++              {title}
++            </Text>
++            {subtitle ? <Text style={styles.subheading}>{subtitle}</Text> : null}
++            {children}
++          </View>
++        </ScrollView>
++      </KeyboardAvoidingView>
++    </View>
++  );
++}
++
++type FormFieldProps = TextInputProps & {
++  label: string;
++  /** Adds a Show / Hide switch. Use it for password fields. */
++  revealable?: boolean;
++};
++
++export function FormField({ label, revealable, style, onFocus, onBlur, ...rest }: FormFieldProps) {
++  const [focused, setFocused] = useState(false);
++  const [revealed, setRevealed] = useState(false);
++
++  return (
++    <View style={styles.field}>
++      <Text style={styles.label}>{label}</Text>
++      <View style={styles.inputRow}>
++        <TextInput
++          {...rest}
++          placeholderTextColor={Brand.textSecondary}
++          secureTextEntry={revealable ? !revealed : rest.secureTextEntry}
++          onFocus={(event) => {
++            setFocused(true);
++            onFocus?.(event);
++          }}
++          onBlur={(event) => {
++            setFocused(false);
++            onBlur?.(event);
++          }}
++          style={[
++            styles.input,
++            revealable && styles.inputWithToggle,
++            focused && styles.inputFocused,
++            style,
++          ]}
++        />
++        {revealable ? (
++          <Pressable
++            onPress={() => setRevealed((value) => !value)}
++            style={styles.showToggle}
++            hitSlop={8}
++            accessibilityRole="button"
++            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}>
++            <Text style={styles.showToggleText}>{revealed ? 'Hide' : 'Show'}</Text>
++          </Pressable>
++        ) : null}
++      </View>
++    </View>
++  );
++}
++
++export function FormMessage({ error, notice }: { error?: string | null; notice?: string | null }) {
++  if (error) {
++    return (
++      <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
++        {error}
++      </Text>
++    );
++  }
++  if (notice) {
++    return (
++      <Text style={styles.notice} accessibilityLiveRegion="polite">
++        {notice}
++      </Text>
++    );
++  }
++  return null;
++}
++
++export function PrimaryButton({
++  label,
++  onPress,
++  busy = false,
++  disabled = false,
++}: {
++  label: string;
++  onPress: () => void;
++  busy?: boolean;
++  disabled?: boolean;
++}) {
++  const inactive = busy || disabled;
++  return (
++    <Pressable
++      onPress={onPress}
++      disabled={inactive}
++      style={({ pressed }) => [styles.primaryButton, (pressed || inactive) && styles.dimmed]}
++      accessibilityRole="button"
++      accessibilityState={{ busy, disabled: inactive }}>
++      {busy ? (
++        <ActivityIndicator color={Brand.onAccent} />
++      ) : (
++        <Text style={styles.primaryButtonText}>{label}</Text>
++      )}
++    </Pressable>
++  );
++}
++
++export function TextLink({
++  label,
++  onPress,
++  danger = false,
++  disabled = false,
++}: {
++  label: string;
++  onPress: () => void;
++  danger?: boolean;
++  disabled?: boolean;
++}) {
++  return (
++    <Pressable
++      onPress={onPress}
++      disabled={disabled}
++      style={({ pressed }) => [styles.link, (pressed || disabled) && styles.dimmed]}
++      hitSlop={8}
++      accessibilityRole="button">
++      <Text style={[styles.linkText, danger && { color: Brand.danger }]}>{label}</Text>
++    </Pressable>
++  );
++}
++
++const styles = StyleSheet.create({
++  flex: {
++    flex: 1,
++  },
++  screen: {
++    flex: 1,
++    backgroundColor: Brand.background,
++  },
++  scrollContent: {
++    flexGrow: 1,
++    alignItems: 'center',
++  },
++  form: {
++    width: '100%',
++    maxWidth: 420,
++    paddingHorizontal: Spacing.four,
++    gap: Spacing.three,
++  },
++  heading: {
++    color: Brand.text,
++    fontSize: 28,
++    lineHeight: 34,
++    fontWeight: '700',
++  },
++  subheading: {
++    color: Brand.textSecondary,
++    fontSize: 15,
++    lineHeight: 22,
++    marginTop: -Spacing.two,
++  },
++  field: {
++    gap: Spacing.two,
++  },
++  label: {
++    color: Brand.textSecondary,
++    fontSize: 13,
++    fontWeight: '600',
++    letterSpacing: 0.3,
++  },
++  inputRow: {
++    justifyContent: 'center',
++  },
++  input: {
++    minHeight: 52,
++    borderRadius: 14,
++    borderWidth: 1,
++    borderColor: Brand.border,
++    backgroundColor: Brand.surface,
++    color: Brand.text,
++    paddingHorizontal: Spacing.three,
++    // 16px keeps iOS Safari from zooming into the field on web.
++    fontSize: 16,
++    ...Platform.select({ web: { outlineWidth: 0 }, default: {} }),
++  },
++  inputWithToggle: {
++    paddingRight: 72,
++  },
++  inputFocused: {
++    borderColor: Brand.info,
++  },
++  showToggle: {
++    position: 'absolute',
++    right: Spacing.three,
++    paddingVertical: Spacing.two,
++  },
++  showToggleText: {
++    color: Brand.info,
++    fontSize: 14,
++    fontWeight: '600',
++  },
++  error: {
++    color: Brand.danger,
++    fontSize: 14,
++    lineHeight: 20,
++  },
++  notice: {
++    color: Brand.info,
++    fontSize: 14,
++    lineHeight: 20,
++  },
++  primaryButton: {
++    minHeight: 52,
++    borderRadius: 14,
++    backgroundColor: Brand.accent,
++    alignItems: 'center',
++    justifyContent: 'center',
++    marginTop: Spacing.one,
++  },
++  primaryButtonText: {
++    color: Brand.onAccent,
++    fontSize: 16,
++    fontWeight: '700',
++  },
++  dimmed: {
++    opacity: 0.6,
++  },
++  link: {
++    alignSelf: 'center',
++    paddingVertical: Spacing.two,
++  },
++  linkText: {
++    color: Brand.info,
++    fontSize: 14,
++    fontWeight: '600',
++  },
++});
+diff --git a/src/components/password-strength.tsx b/src/components/password-strength.tsx
+new file mode 100644
+index 0000000..af18cf2
+--- /dev/null
++++ b/src/components/password-strength.tsx
+@@ -0,0 +1,60 @@
++import { StyleSheet, Text, View } from 'react-native';
++
++import { Brand } from '@/constants/brand';
++import { Spacing } from '@/constants/theme';
++import { STRENGTH_LABELS, type PasswordReport } from '@/lib/password-policy';
++
++const SEGMENT_COLORS = [Brand.danger, Brand.danger, Brand.accent, Brand.info, Brand.info];
++
++/** A four-segment strength bar with the first problem, if any, written underneath. */
++export function PasswordStrength({ report }: { report: PasswordReport }) {
++  const filled = report.score;
++  const label = STRENGTH_LABELS[report.score];
++
++  return (
++    <View
++      style={styles.wrap}
++      accessible
++      accessibilityLabel={`Password strength: ${label}`}
++      accessibilityLiveRegion="polite">
++      <View style={styles.bar}>
++        {[1, 2, 3, 4].map((segment) => (
++          <View
++            key={segment}
++            style={[
++              styles.segment,
++              segment <= filled && { backgroundColor: SEGMENT_COLORS[filled] },
++            ]}
++          />
++        ))}
++      </View>
++      <Text style={styles.label}>{label}</Text>
++      {report.issues[0] ? <Text style={styles.issue}>{report.issues[0]}</Text> : null}
++    </View>
++  );
++}
++
++const styles = StyleSheet.create({
++  wrap: {
++    gap: Spacing.one,
++  },
++  bar: {
++    flexDirection: 'row',
++    gap: 6,
++  },
++  segment: {
++    flex: 1,
++    height: 6,
++    borderRadius: 3,
++    backgroundColor: Brand.border,
++  },
++  label: {
++    color: Brand.textSecondary,
++    fontSize: 13,
++  },
++  issue: {
++    color: Brand.danger,
++    fontSize: 13,
++    lineHeight: 18,
++  },
++});
+diff --git a/src/constants/security.ts b/src/constants/security.ts
+new file mode 100644
+index 0000000..cb29713
+--- /dev/null
++++ b/src/constants/security.ts
+@@ -0,0 +1,8 @@
++/**
++ * When true, every account must set up an authenticator app before it can use the
++ * app. Leave it false until you have confirmed in the Supabase dashboard that
++ * multi-factor authentication is enabled for your project, otherwise a person who
++ * cannot enrol would be locked out. Accounts that already have an authenticator are
++ * always asked for the code, whatever this is set to.
++ */
++export const REQUIRE_MFA = false;
+diff --git a/src/hooks/use-auth.ts b/src/hooks/use-auth.ts
+index 20968dd..cad1d48 100644
+--- a/src/hooks/use-auth.ts
++++ b/src/hooks/use-auth.ts
+@@ -7,15 +7,48 @@ export type SignUpResult = {
+   needsEmailConfirmation: boolean;
+ };
+ 
++/**
++ * Where the person stands in the sign-in journey. The router shows exactly one
++ * area for each state, so a half-finished sign-in can never reach the app.
++ *
++ * - checking: a session exists but its assurance level has not been read yet
++ * - signed-out: no session
++ * - mfa-required: password accepted, authenticator code still to be entered
++ * - recovery: arrived through a password reset link, new password still to be set
++ * - mfa-setup-required: the app demands an authenticator and none is enrolled
++ * - ready: fully signed in
++ */
++export type AccessState =
++  | 'checking'
++  | 'signed-out'
++  | 'mfa-required'
++  | 'recovery'
++  | 'mfa-setup-required'
++  | 'ready';
++
+ export type AuthData = {
+   session: Session | null;
+   user: User | null;
+-  /** True until the stored session (if any) has been read. */
++  /** True until the stored session (if any) and its assurance level have been read. */
+   isLoading: boolean;
+   isSignedIn: boolean;
++  access: AccessState;
++  /** True when the account has a verified authenticator app. */
++  hasMfaFactor: boolean;
++  /** Set when a link that opened the app (such as a reset link) could not be used. */
++  linkError: string | null;
++  clearLinkError: () => void;
+   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+   signUp: (email: string, password: string, fullName?: string) => Promise<SignUpResult>;
+   signOut: () => Promise<{ error: string | null }>;
++  requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
++  /** Sets a new password. Pass the current one when changing it from inside the app. */
++  updatePassword: (
++    newPassword: string,
++    currentPassword?: string,
++  ) => Promise<{ error: string | null }>;
++  /** Re-reads the assurance level after an authenticator is added or removed. */
++  refreshAssurance: () => Promise<void>;
+ };
+ 
+ export const AuthContext = createContext<AuthData | null>(null);
+diff --git a/src/lib/mfa.ts b/src/lib/mfa.ts
+new file mode 100644
+index 0000000..3a7bd14
+--- /dev/null
++++ b/src/lib/mfa.ts
+@@ -0,0 +1,104 @@
++import { supabase } from '@/lib/supabase';
++
++export type TotpEnrollment = {
++  factorId: string;
++  /** The secret to type into an authenticator app when scanning is not possible. */
++  secret: string;
++  /** An SVG image of the QR code, already encoded as a data URI. */
++  qrCodeUri: string;
++};
++
++export type VerifiedFactor = {
++  id: string;
++  name: string;
++};
++
++const FACTOR_NAME = 'Authenticator app';
++
++function friendlyError(message: string): string {
++  if (/invalid|expired|incorrect/i.test(message)) {
++    return 'That code was not accepted. Check the app and try the newest code.';
++  }
++  if (/rate|too many|limit/i.test(message)) {
++    return 'Too many attempts. Wait a minute and try again.';
++  }
++  return message;
++}
++
++/** The authenticator apps that are set up and confirmed for the signed-in account. */
++export async function listVerifiedFactors(): Promise<{
++  factors: VerifiedFactor[];
++  error: string | null;
++}> {
++  const { data, error } = await supabase.auth.mfa.listFactors();
++  if (error || !data) return { factors: [], error: error?.message ?? 'Could not load factors.' };
++  return {
++    factors: data.totp.map((factor) => ({
++      id: factor.id,
++      name: factor.friendly_name ?? FACTOR_NAME,
++    })),
++    error: null,
++  };
++}
++
++/**
++ * Starts adding an authenticator app. The factor stays unconfirmed until a code from
++ * the app is verified, so abandoning the screen leaves nothing active behind.
++ */
++export async function startTotpEnrollment(): Promise<{
++  enrollment: TotpEnrollment | null;
++  error: string | null;
++}> {
++  // An earlier attempt that was never confirmed would block a new one with the same name.
++  const existing = await supabase.auth.mfa.listFactors();
++  const stale = existing.data?.all.filter(
++    (factor) => factor.factor_type === 'totp' && factor.status === 'unverified',
++  );
++  for (const factor of stale ?? []) {
++    await supabase.auth.mfa.unenroll({ factorId: factor.id });
++  }
++
++  const { data, error } = await supabase.auth.mfa.enroll({
++    factorType: 'totp',
++    friendlyName: FACTOR_NAME,
++    issuer: 'Bible Connection',
++  });
++  if (error || !data) {
++    return { enrollment: null, error: error?.message ?? 'Could not start setup.' };
++  }
++
++  return {
++    enrollment: {
++      factorId: data.id,
++      secret: data.totp.secret,
++      qrCodeUri: `data:image/svg+xml;utf8,${encodeURIComponent(data.totp.qr_code)}`,
++    },
++    error: null,
++  };
++}
++
++/** Confirms a newly added authenticator with the first code it shows. */
++export async function confirmTotpEnrollment(
++  factorId: string,
++  code: string,
++): Promise<{ error: string | null }> {
++  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
++  return { error: error ? friendlyError(error.message) : null };
++}
++
++/** Checks the code from the person's authenticator after the password step. */
++export async function verifyTotpCode(code: string): Promise<{ error: string | null }> {
++  const { factors, error } = await listVerifiedFactors();
++  if (error) return { error };
++  const factor = factors[0];
++  if (!factor) return { error: 'No authenticator app is set up for this account.' };
++
++  const result = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
++  return { error: result.error ? friendlyError(result.error.message) : null };
++}
++
++/** Removes an authenticator app. Needs a session that has already passed the code step. */
++export async function removeFactor(factorId: string): Promise<{ error: string | null }> {
++  const { error } = await supabase.auth.mfa.unenroll({ factorId });
++  return { error: error?.message ?? null };
++}
+diff --git a/src/lib/password-policy.ts b/src/lib/password-policy.ts
+new file mode 100644
+index 0000000..76e70d2
+--- /dev/null
++++ b/src/lib/password-policy.ts
+@@ -0,0 +1,160 @@
++import * as Crypto from 'expo-crypto';
++
++/** New passwords must be at least this long. Length matters more than symbol rules. */
++export const MIN_PASSWORD_LENGTH = 12;
++
++export type StrengthScore = 0 | 1 | 2 | 3 | 4;
++
++export const STRENGTH_LABELS: Record<StrengthScore, string> = {
++  0: 'Too weak',
++  1: 'Weak',
++  2: 'Fair',
++  3: 'Good',
++  4: 'Strong',
++};
++
++export type PasswordContext = {
++  email?: string;
++  name?: string;
++};
++
++export type PasswordReport = {
++  score: StrengthScore;
++  /** Problems that block the password from being used. Empty when it is acceptable. */
++  issues: string[];
++  meetsPolicy: boolean;
++};
++
++const COMMON_PASSWORDS = [
++  'password',
++  'passw0rd',
++  'qwertyuiop',
++  'qwerty123456',
++  '123456789012',
++  '1234567890',
++  'iloveyou',
++  'letmein',
++  'welcome',
++  'admin',
++  'abc123',
++  'monkey',
++  'dragon',
++  'football',
++  'baseball',
++  'bible',
++  'jesus',
++  'godisgood',
++  'blessed',
++];
++
++function characterClasses(password: string): number {
++  let classes = 0;
++  if (/[a-z]/.test(password)) classes += 1;
++  if (/[A-Z]/.test(password)) classes += 1;
++  if (/[0-9]/.test(password)) classes += 1;
++  if (/[^A-Za-z0-9]/.test(password)) classes += 1;
++  return classes;
++}
++
++function isRepetitiveOrSequential(password: string): boolean {
++  if (/^(.)\1+$/.test(password)) return true;
++  const lower = password.toLowerCase();
++  const sequences = ['abcdefghijklmnopqrstuvwxyz', '0123456789', 'qwertyuiopasdfghjklzxcvbnm'];
++  return sequences.some((sequence) => {
++    for (let start = 0; start + 6 <= sequence.length; start += 1) {
++      if (lower.includes(sequence.slice(start, start + 6))) return password.length < 16;
++    }
++    return false;
++  });
++}
++
++/** Checks a candidate password against the local rules. No network access. */
++export function evaluatePassword(password: string, context: PasswordContext = {}): PasswordReport {
++  const issues: string[] = [];
++  const lower = password.toLowerCase();
++
++  if (password.length < MIN_PASSWORD_LENGTH) {
++    issues.push(`Use at least ${MIN_PASSWORD_LENGTH} characters.`);
++  }
++
++  const emailName = context.email?.split('@')[0]?.toLowerCase() ?? '';
++  if (emailName.length >= 4 && lower.includes(emailName)) {
++    issues.push('Do not include the first part of your email address.');
++  }
++
++  const name = context.name?.trim().toLowerCase() ?? '';
++  if (name.length >= 4 && lower.includes(name.replace(/\s+/g, ''))) {
++    issues.push('Do not include your name.');
++  }
++
++  if (COMMON_PASSWORDS.some((word) => lower.includes(word)) && password.length < 20) {
++    issues.push('This contains a very common word or pattern.');
++  }
++
++  if (password.length > 0 && isRepetitiveOrSequential(password)) {
++    issues.push('Avoid repeated characters and simple sequences.');
++  }
++
++  let points = 0;
++  if (password.length >= MIN_PASSWORD_LENGTH) points += 1;
++  if (password.length >= 16) points += 1;
++  if (password.length >= 20) points += 1;
++  // A long passphrase earns the last point without symbols or digits.
++  if (characterClasses(password) >= 3 || password.length >= 24) points += 1;
++
++  let score = Math.min(points, 4) as StrengthScore;
++  if (password.length < MIN_PASSWORD_LENGTH) {
++    score = password.length >= 8 ? 1 : 0;
++  } else if (issues.length > 0) {
++    score = Math.min(score, 1) as StrengthScore;
++  }
++
++  return { score, issues, meetsPolicy: issues.length === 0 };
++}
++
++export type BreachResult =
++  | { status: 'breached'; count: number }
++  | { status: 'safe' }
++  /** The lookup failed (offline, timeout, service down). Treated as allowed. */
++  | { status: 'unknown' };
++
++const BREACH_TIMEOUT_MS = 6000;
++
++/**
++ * Checks a password against the Have I Been Pwned list using k-anonymity. Only the
++ * first five characters of the password's SHA-1 hash leave the device, never the
++ * password itself or the full hash. The comparison happens on the phone.
++ */
++export async function checkPasswordBreached(password: string): Promise<BreachResult> {
++  const controller = new AbortController();
++  const timer = setTimeout(() => controller.abort(), BREACH_TIMEOUT_MS);
++
++  try {
++    const digest = (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA1, password))
++      .toUpperCase();
++    const prefix = digest.slice(0, 5);
++    const suffix = digest.slice(5);
++
++    const response = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
++      // Padding hides how many real matches a prefix has from anyone watching traffic.
++      headers: { 'Add-Padding': 'true' },
++      signal: controller.signal,
++    });
++    if (!response.ok) return { status: 'unknown' };
++
++    const body = await response.text();
++    for (const line of body.split('\n')) {
++      const [hashSuffix, countText] = line.trim().split(':');
++      if (hashSuffix === suffix) {
++        const count = Number.parseInt(countText ?? '0', 10);
++        // Padded entries have a count of zero and are not real matches.
++        if (count > 0) return { status: 'breached', count };
++      }
++    }
++    return { status: 'safe' };
++  } catch {
++    return { status: 'unknown' };
++  } finally {
++    clearTimeout(timer);
++  }
++}
+diff --git a/src/lib/secure-storage.ts b/src/lib/secure-storage.ts
+new file mode 100644
+index 0000000..92b4f37
+--- /dev/null
++++ b/src/lib/secure-storage.ts
+@@ -0,0 +1,101 @@
++import AsyncStorage from '@react-native-async-storage/async-storage';
++import * as SecureStore from 'expo-secure-store';
++
++/**
++ * Session storage backed by the iOS Keychain and the Android Keystore.
++ *
++ * A Supabase session is a few kilobytes of JSON, more than some platforms accept in a
++ * single SecureStore item, so each value is split into small chunks. A counter item
++ * is written last, which means a write that is interrupted halfway leaves the old
++ * value readable instead of a corrupt mixture.
++ */
++
++const CHUNK_SIZE = 1000;
++
++// The item is never restored to a different device from a backup.
++const OPTIONS: SecureStore.SecureStoreOptions = {
++  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
++};
++
++/** SecureStore keys may only contain letters, digits, ".", "-" and "_". */
++function safeKey(key: string): string {
++  return key.replace(/[^A-Za-z0-9._-]/g, '_');
++}
++
++function countKey(key: string): string {
++  return `${safeKey(key)}.count`;
++}
++
++function chunkKey(key: string, index: number): string {
++  return `${safeKey(key)}.chunk${index}`;
++}
++
++async function readCount(key: string): Promise<number> {
++  const raw = await SecureStore.getItemAsync(countKey(key), OPTIONS);
++  const count = raw === null ? 0 : Number.parseInt(raw, 10);
++  return Number.isFinite(count) && count > 0 ? count : 0;
++}
++
++async function removeChunks(key: string): Promise<void> {
++  const count = await readCount(key);
++  await SecureStore.deleteItemAsync(countKey(key), OPTIONS);
++  for (let index = 0; index < count; index += 1) {
++    await SecureStore.deleteItemAsync(chunkKey(key, index), OPTIONS);
++  }
++}
++
++export const secureStorage = {
++  async getItem(key: string): Promise<string | null> {
++    const count = await readCount(key);
++    if (count === 0) return null;
++
++    const parts: string[] = [];
++    for (let index = 0; index < count; index += 1) {
++      const part = await SecureStore.getItemAsync(chunkKey(key, index), OPTIONS);
++      if (part === null) {
++        // A chunk is missing, so the stored value cannot be trusted. Start clean.
++        await removeChunks(key);
++        return null;
++      }
++      parts.push(part);
++    }
++    return parts.join('');
++  },
++
++  async setItem(key: string, value: string): Promise<void> {
++    const previousCount = await readCount(key);
++    const chunks: string[] = [];
++    for (let start = 0; start < value.length; start += CHUNK_SIZE) {
++      chunks.push(value.slice(start, start + CHUNK_SIZE));
++    }
++
++    for (let index = 0; index < chunks.length; index += 1) {
++      await SecureStore.setItemAsync(chunkKey(key, index), chunks[index], OPTIONS);
++    }
++    await SecureStore.setItemAsync(countKey(key), String(chunks.length), OPTIONS);
++
++    // Drop leftover chunks when the new value is shorter than the old one.
++    for (let index = chunks.length; index < previousCount; index += 1) {
++      await SecureStore.deleteItemAsync(chunkKey(key, index), OPTIONS);
++    }
++  },
++
++  async removeItem(key: string): Promise<void> {
++    await removeChunks(key);
++  },
++};
++
++/**
++ * Earlier versions of the app kept the session in plain AsyncStorage. Delete any
++ * leftover copy so a readable token does not stay on the phone. People who were
++ * signed in will simply be asked to log in again once.
++ */
++export async function clearLegacySession(): Promise<void> {
++  try {
++    const keys = await AsyncStorage.getAllKeys();
++    const legacy = keys.filter((key) => key.startsWith('sb-') && key.includes('-auth-token'));
++    if (legacy.length > 0) await AsyncStorage.multiRemove(legacy);
++  } catch {
++    // Cleanup is best effort. Nothing depends on it.
++  }
++}
+diff --git a/src/lib/supabase.ts b/src/lib/supabase.ts
+index 761aebf..4279f16 100644
+--- a/src/lib/supabase.ts
++++ b/src/lib/supabase.ts
+@@ -1,8 +1,9 @@
+-import AsyncStorage from '@react-native-async-storage/async-storage';
+ import { createClient } from '@supabase/supabase-js';
+ import { AppState, Platform } from 'react-native';
+ import 'react-native-url-polyfill/auto';
+ 
++import { clearLegacySession, secureStorage } from '@/lib/secure-storage';
++
+ const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+ // Supports the newer "publishable" key and the legacy "anon" key.
+ const supabaseKey =
+@@ -18,16 +19,45 @@ export const supabase = createClient(
+   supabaseKey || 'placeholder-key',
+   {
+     auth: {
+-      // Native needs an explicit store. On web supabase-js uses localStorage, and
+-      // falls back to memory during server rendering.
+-      ...(Platform.OS !== 'web' ? { storage: AsyncStorage } : {}),
++      // Native keeps the session in the Keychain / Keystore. On web supabase-js uses
++      // localStorage, and falls back to memory during server rendering.
++      ...(Platform.OS !== 'web' ? { storage: secureStorage } : {}),
+       autoRefreshToken: true,
+       persistSession: true,
+       detectSessionInUrl: false,
++      // Links that open the app (password reset) carry a one-time code that only this
++      // device can redeem, so an intercepted link is useless to anyone else.
++      flowType: 'pkce',
+     },
+   },
+ );
+ 
++if (Platform.OS !== 'web') {
++  void clearLegacySession();
++}
++
++/**
++ * Checks a password against the account without touching the saved session. A
++ * second client that stores nothing does the sign-in, so the real session keeps
++ * its authenticator-verified level.
++ */
++export async function verifyCurrentPassword(
++  email: string,
++  password: string,
++): Promise<{ ok: boolean; error: string | null }> {
++  const probe = createClient(
++    supabaseUrl || 'https://placeholder.supabase.co',
++    supabaseKey || 'placeholder-key',
++    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
++  );
++  const { error } = await probe.auth.signInWithPassword({ email, password });
++  if (!error) return { ok: true, error: null };
++  if (error.code === 'invalid_credentials') {
++    return { ok: false, error: 'Your current password is not correct.' };
++  }
++  return { ok: false, error: error.message };
++}
++
+ // Only refresh tokens while the app is in the foreground.
+ if (Platform.OS !== 'web') {
+   AppState.addEventListener('change', (state) => {
+diff --git a/src/providers/auth-provider.tsx b/src/providers/auth-provider.tsx
+index 0d980d4..9b9f3f1 100644
+--- a/src/providers/auth-provider.tsx
++++ b/src/providers/auth-provider.tsx
+@@ -1,32 +1,78 @@
+ import type { Session } from '@supabase/supabase-js';
+-import { useCallback, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
++import * as Linking from 'expo-linking';
++import {
++  useCallback,
++  useEffect,
++  useMemo,
++  useRef,
++  useState,
++  type PropsWithChildren,
++} from 'react';
+ 
+-import { AuthContext, type AuthData } from '@/hooks/use-auth';
++import { REQUIRE_MFA } from '@/constants/security';
++import { AuthContext, type AccessState, type AuthData } from '@/hooks/use-auth';
+ import { supabase } from '@/lib/supabase';
+ 
++type Assurance = {
++  userId: string;
++  /** What the current session has proven: aal1 is a password, aal2 adds an authenticator code. */
++  current: string | null;
++  /** What the account could reach: aal2 means it has a verified authenticator app. */
++  next: string | null;
++};
++
++async function readAssurance(userId: string): Promise<Assurance> {
++  const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
++  if (error || !data) {
++    // Fail closed: ask for a code rather than assume the session is fully verified.
++    return { userId, current: 'aal1', next: 'aal2' };
++  }
++  return { userId, current: data.currentLevel, next: data.nextLevel };
++}
++
+ export default function AuthProvider({ children }: PropsWithChildren) {
+   const [session, setSession] = useState<Session | null>(null);
+   const [isLoading, setIsLoading] = useState(true);
++  const [assurance, setAssurance] = useState<Assurance | null>(null);
++  const [isRecovery, setIsRecovery] = useState(false);
++  const [linkError, setLinkError] = useState<string | null>(null);
++  const handledCode = useRef<string | null>(null);
++
++  const userId = session?.user.id ?? null;
++  const accessToken = session?.access_token ?? null;
+ 
+   useEffect(() => {
+     let active = true;
+ 
+-    supabase.auth
+-      .getSession()
+-      .then(({ data }) => {
+-        if (active) setSession(data.session);
+-      })
+-      .catch((error) => console.warn('Could not read the saved session:', error))
+-      .finally(() => {
++    async function boot() {
++      try {
++        const { data } = await supabase.auth.getSession();
++        if (!active) return;
++        setSession(data.session);
++        if (data.session) {
++          const level = await readAssurance(data.session.user.id);
++          if (active) setAssurance(level);
++        }
++      } catch (error) {
++        console.warn('Could not read the saved session:', error);
++      } finally {
+         if (active) setIsLoading(false);
+-      });
++      }
++    }
++    void boot();
+ 
+     // Fires on sign in, sign out, token refresh and user updates. Keep this
+     // callback synchronous: awaiting other supabase calls inside it can deadlock.
+     const {
+       data: { subscription },
+-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
++    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+       setSession(nextSession);
++      if (event === 'PASSWORD_RECOVERY') setIsRecovery(true);
++      if (event === 'SIGNED_OUT' || !nextSession) {
++        // Forget everything about the last session so a new sign-in is judged afresh.
++        setIsRecovery(false);
++        setAssurance(null);
++      }
+     });
+ 
+     return () => {
+@@ -35,6 +81,49 @@ export default function AuthProvider({ children }: PropsWithChildren) {
+     };
+   }, []);
+ 
++  // Read the assurance level whenever the session changes, for example after an
++  // authenticator code is accepted and the session is upgraded.
++  useEffect(() => {
++    if (!userId) return;
++    let active = true;
++    void readAssurance(userId).then((level) => {
++      if (active) setAssurance(level);
++    });
++    return () => {
++      active = false;
++    };
++  }, [userId, accessToken]);
++
++  // Password reset emails link back into the app. The link carries a one-time code
++  // that is exchanged for a session; the auth client then reports a recovery event.
++  useEffect(() => {
++    async function handleUrl(url: string | null) {
++      if (!url) return;
++      const parsed = Linking.parse(url);
++      if (parsed.path !== 'reset-password') return;
++
++      const params = parsed.queryParams ?? {};
++      const code = typeof params.code === 'string' ? params.code : null;
++      if (!code) {
++        const description =
++          typeof params.error_description === 'string' ? params.error_description : null;
++        if (description) setLinkError(description);
++        return;
++      }
++      if (handledCode.current === code) return;
++      handledCode.current = code;
++
++      const { error } = await supabase.auth.exchangeCodeForSession(code);
++      if (error) {
++        setLinkError('This reset link has expired or was already used. Please request a new one.');
++      }
++    }
++
++    void Linking.getInitialURL().then(handleUrl);
++    const subscription = Linking.addEventListener('url', ({ url }) => void handleUrl(url));
++    return () => subscription.remove();
++  }, []);
++
+   const signIn = useCallback<AuthData['signIn']>(async (email, password) => {
+     const { error } = await supabase.auth.signInWithPassword({ email, password });
+     return { error: error?.message ?? null };
+@@ -66,18 +155,83 @@ export default function AuthProvider({ children }: PropsWithChildren) {
+     return { error: error?.message ?? null };
+   }, []);
+ 
+-  const value = useMemo<AuthData>(
+-    () => ({
++  const requestPasswordReset = useCallback<AuthData['requestPasswordReset']>(async (email) => {
++    const { error } = await supabase.auth.resetPasswordForEmail(email, {
++      redirectTo: Linking.createURL('reset-password'),
++    });
++    return { error: error?.message ?? null };
++  }, []);
++
++  const updatePassword = useCallback<AuthData['updatePassword']>(
++    async (newPassword, currentPassword) => {
++      const { error } = await supabase.auth.updateUser(
++        currentPassword
++          ? { password: newPassword, current_password: currentPassword }
++          : { password: newPassword },
++      );
++      if (error) return { error: error.message };
++
++      // A changed password should end every other login, in case the old one leaked.
++      // This session stays signed in. Failure here must not undo the change.
++      await supabase.auth.signOut({ scope: 'others' }).catch(() => undefined);
++
++      setIsRecovery(false);
++      return { error: null };
++    },
++    [],
++  );
++
++  const refreshAssurance = useCallback<AuthData['refreshAssurance']>(async () => {
++    if (!userId) return;
++    setAssurance(await readAssurance(userId));
++  }, [userId]);
++
++  const clearLinkError = useCallback(() => setLinkError(null), []);
++
++  const value = useMemo<AuthData>(() => {
++    // An assurance reading belongs to one person. Ignore a stale one.
++    const level = assurance && assurance.userId === userId ? assurance : null;
++    const hasMfaFactor = level?.next === 'aal2';
++
++    let access: AccessState;
++    if (!session) access = 'signed-out';
++    else if (!level) access = 'checking';
++    else if (level.next === 'aal2' && level.current !== 'aal2') access = 'mfa-required';
++    else if (isRecovery) access = 'recovery';
++    else if (REQUIRE_MFA && !hasMfaFactor) access = 'mfa-setup-required';
++    else access = 'ready';
++
++    return {
+       session,
+       user: session?.user ?? null,
+       isLoading,
+       isSignedIn: session !== null,
++      access,
++      hasMfaFactor,
++      linkError,
++      clearLinkError,
+       signIn,
+       signUp,
+       signOut,
+-    }),
+-    [session, isLoading, signIn, signUp, signOut],
+-  );
++      requestPasswordReset,
++      updatePassword,
++      refreshAssurance,
++    };
++  }, [
++    session,
++    assurance,
++    userId,
++    isRecovery,
++    isLoading,
++    linkError,
++    clearLinkError,
++    signIn,
++    signUp,
++    signOut,
++    requestPasswordReset,
++    updatePassword,
++    refreshAssurance,
++  ]);
+ 
+   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+ }
+-- 
+2.43.0
+
